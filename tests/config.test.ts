@@ -204,7 +204,7 @@ describe("defaultProjectsDirectory", () => {
     ).toBe(homedir());
     expect(defaultProjectsDirectory({ ...defaultConfig(), defaultDirectory: "" })).toBe(homedir());
 
-    setConfigValue("defaultDirectory", "~/work");
+    setConfigValue("defaultDirectory", "~/memar-definitely-missing-dir-xyz");
     expect(defaultProjectsDirectory()).toBe(homedir());
   });
 });

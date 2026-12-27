@@ -3,8 +3,8 @@
   <h1>Memar</h1>
   <p><strong>Architecture-first project scaffolding powered by Bun and TypeScript.</strong></p>
   <p>
-    <a href="https://github.com/VenuroM/memar/actions/workflows/ci.yml"><img src="https://github.com/VenuroM/memar/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-    <a href="https://github.com/VenuroM/memar/releases"><img src="https://img.shields.io/github/v/release/VenuroM/memar?color=19a79b" alt="Release" /></a>
+    <a href="https://github.com/venuroM/memar/actions/workflows/ci.yml"><img src="https://github.com/venuroM/memar/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/venuroM/memar/releases"><img src="https://img.shields.io/github/v/release/VenuroM/memar?color=19a79b" alt="Release" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-e6a83c" alt="MIT License" /></a>
   </p>
 </div>
@@ -52,13 +52,13 @@ Every push builds standalone executables for Linux (`x64`, `arm64`), macOS (`x64
 **macOS / Linux:**
 
 ```sh
-curl -fsSL https://github.com/VenuroM/memar/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/venuroM/memar/releases/latest/download/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://github.com/VenuroM/memar/releases/latest/download/install.ps1 | iex
+irm https://github.com/venuroM/memar/releases/latest/download/install.ps1 | iex
 ```
 
 To install a specific release tag, set `MEMAR_VERSION=v1.0.0`.
@@ -68,7 +68,7 @@ To install a specific release tag, set `MEMAR_VERSION=v1.0.0`.
 Requires [Bun](https://bun.sh) 1.2 or newer.
 
 ```sh
-git clone https://github.com/VenuroM/memar.git
+git clone https://github.com/venuroM/memar.git
 cd memar
 bun install
 bun run src/cli.ts
@@ -499,7 +499,8 @@ src/
 ├─ presets/      17 embedded built-in YAML blueprints
 ├─ tui/          OpenTUI (React) terminal studio (lazy-loaded)
 └─ web/          Bun HTTP API + plain HTML/CSS/JS studio (no bundler)
-scripts/         build.ts, check-presets.ts, smoke-web.ts
+docs/            Built-in Markdown guides, logo.svg, and screenshots
+scripts/         build.ts, install.sh, install.ps1, check-presets.ts, smoke-web.ts
 tests/           Unit and integration suite (bun test)
 ```
 

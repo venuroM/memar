@@ -63,7 +63,8 @@ export function expandHome(input: string): string {
   const value = input.trim();
   if (value === "~") return homedir();
   if (value.startsWith("~/") || value.startsWith("~\\")) {
-    return join(homedir(), value.slice(2));
+    const rest = value.slice(2).split(/[\\/]+/).filter(Boolean);
+    return rest.length > 0 ? join(homedir(), ...rest) : homedir();
   }
   return value;
 }
