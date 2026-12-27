@@ -6,7 +6,7 @@ import { expandHome, loadConfig } from "./config.ts";
 import { DOCS, findDoc } from "./docs.ts";
 import { detectEditors, selectEditor } from "./editors.ts";
 import { errorMessage, isMemarError } from "./errors.ts";
-import { snapshotDirectoryToBlueprint } from "./live-scaffold.ts";
+import { getGeneratorCacheStats, listOfficialGenerators, snapshotDirectoryToBlueprint } from "./live-scaffold.ts";
 import { findBlueprint, loadRegistry, validateBlueprintSource } from "./registry.ts";
 import { applyPlan, isFilesystemRoot, planScaffold } from "./scaffold.ts";
 import { recordProjectCreated } from "./state.ts";
@@ -29,9 +29,21 @@ export const MCP_SUPPORTED_VERSIONS = [
 
 const MODERN_VERSION = "2026-07-28";
 const LEGACY_DEFAULT_VERSION = "2025-11-25";
-const SERVER_INFO = { name: "memar", version: VERSION };
+const MAX_STDIO_LINE_BYTES = 16 * 1024 * 1024;
+const SERVER_INFO = {
+  name: "memar",
+  title: "Memar",
+  version: VERSION,
+  description: "Architecture-first project scaffolding engine with built-in blueprints, SHA-256 generator cache v2, and toolchain checks.",
+  websiteUrl: "https://github.com/venuroM/memar",
+};
 const SERVER_INSTRUCTIONS =
   "Memar is an architecture-first project scaffolding engine. Prefer `list_blueprints` and `preview_project` before calling `create_project`. Never assume a target folder is empty; set `into` or `force` only when explicitly intended.";
+
+export interface McpSessionContext {
+  /** Set when a legacy handshake client called `initialize` with a pre-2026 version. */
+  negotiatedVersion?: string;
+}
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -177,10 +189,23 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: "detect_environment",
     title: "Detect Environment",
-    description: "Report verified CLI coding agents (filtering out broken stubs/shims) and detected code editors on the system.",
+    description: "Detect installed CLI coding agents and code editors on the system.",
     inputSchema: {
       type: "object",
       properties: {},
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_cache_status",
+    title: "Get Generator Cache Status",
+    description: "Inspect Memar's SHA-256 verified official generator cache (v2): aggregate disk stats, TTL, and per-generator freshness/integrity health.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        includeVersion: { type: "boolean", description: "Probe installed toolchain versions to detect version drift (default: true)." },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -212,6 +237,21 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
 ];
 
+const MCP_RESOURCE_TEMPLATES = [
+  {
+    uriTemplate: "memar://blueprints/{id}",
+    name: "Blueprint YAML Source",
+    description: "Raw YAML/JSON blueprint definition by id.",
+    mimeType: "application/yaml",
+  },
+  {
+    uriTemplate: "memar://docs/{slug}",
+    name: "Memar Documentation Guide",
+    description: "Built-in Markdown documentation guide by topic slug.",
+    mimeType: "text/markdown",
+  },
+];
+
 const MCP_PROMPTS = [
   {
     name: "scaffold-project",
@@ -230,23 +270,31 @@ const MCP_PROMPTS = [
   },
 ];
 
-function toolResult(data: unknown, isError = false): Record<string, unknown> {
-  return {
-    resultType: "complete",
-    content: [
-      {
-        type: "text",
-        text: typeof data === "string" ? data : JSON.stringify(data, null, 2),
-      },
-    ],
-    ...(typeof data === "object" && data !== null && !Array.isArray(data)
-      ? { structuredContent: data }
-      : {}),
-    ...(isError ? { isError: true } : {}),
-  };
+function withModernMeta(payload: Record<string, unknown>, isModern: boolean): Record<string, unknown> {
+  return isModern ? { resultType: "complete", ...payload } : payload;
 }
 
-function executeTool(name: string, args: Record<string, unknown>): Record<string, unknown> {
+function toolResult(data: unknown, isError = false, isModern = true): Record<string, unknown> {
+  return withModernMeta(
+    {
+      content: [
+        {
+          type: "text",
+          text: typeof data === "string" ? data : JSON.stringify(data, null, 2),
+        },
+      ],
+      ...(typeof data === "object" && data !== null && !Array.isArray(data)
+        ? { structuredContent: data }
+        : {}),
+      ...(isError ? { isError: true } : {}),
+    },
+    isModern,
+  );
+}
+
+function executeTool(name: string, args: Record<string, unknown>, isModern = true): Record<string, unknown> {
+  const ok = (data: unknown) => toolResult(data, false, isModern);
+  const err = (data: unknown) => toolResult(data, true, isModern);
   try {
     switch (name) {
       case "list_blueprints": {
@@ -266,12 +314,12 @@ function executeTool(name: string, args: Record<string, unknown>): Record<string
                   .toLowerCase()
                   .includes(q),
           );
-        return toolResult({ count: blueprints.length, blueprints, issues: registry.issues });
+        return ok({ count: blueprints.length, blueprints, issues: registry.issues });
       }
       case "get_blueprint": {
         const id = String(args.id ?? "");
         const bp = findBlueprint(id);
-        return toolResult({
+        return ok({
           ...summarizeBlueprint(bp),
           directories: bp.directories,
           filePaths: bp.files.map((f) => f.path),
@@ -287,7 +335,7 @@ function executeTool(name: string, args: Record<string, unknown>): Record<string
           : {}) as Record<string, VarInput>;
         const author = typeof args.author === "string" && args.author.trim() ? args.author.trim() : loadConfig().author;
         const plan = planScaffold({ blueprint: bp, targetDir: resolve(".", name), name, author, overrides });
-        return toolResult({
+        return ok({
           blueprint: bp.id,
           name: plan.name,
           vars: plan.vars,
@@ -302,15 +350,15 @@ function executeTool(name: string, args: Record<string, unknown>): Record<string
         const parentRaw = String(args.parentDir ?? "").trim();
         const name = String(args.name ?? "").trim();
         if (!parentRaw || !name) {
-          return toolResult({ error: "Both `parentDir` and `name` are required." }, true);
+          return err({ error: "Both `parentDir` and `name` are required." });
         }
         const parentDir = resolve(expandHome(parentRaw));
         if (!existsSync(parentDir) || !statSync(parentDir).isDirectory()) {
-          return toolResult({ error: `Parent folder not found: ${parentDir}` }, true);
+          return err({ error: `Parent folder not found: ${parentDir}` });
         }
         const targetDir = join(parentDir, name);
         if (isFilesystemRoot(targetDir)) {
-          return toolResult({ error: "Refusing to scaffold directly into a filesystem root." }, true);
+          return err({ error: "Refusing to scaffold directly into a filesystem root." });
         }
         const overrides = (args.overrides && typeof args.overrides === "object" && !Array.isArray(args.overrides)
           ? args.overrides
@@ -323,7 +371,7 @@ function executeTool(name: string, args: Record<string, unknown>): Record<string
         } catch {
           // Non-fatal: the project was already created on disk.
         }
-        return toolResult({
+        return ok({
           targetDir: plan.targetDir,
           created: result.created,
           skipped: result.skipped,
@@ -337,7 +385,7 @@ function executeTool(name: string, args: Record<string, unknown>): Record<string
         const source = String(args.source ?? "");
         const name = typeof args.name === "string" && args.name.trim() ? args.name.trim() : "sample-project";
         const validated = validateBlueprintSource(source, { name, filePath: null });
-        return toolResult({
+        return ok({
           valid: true,
           summary: validated.summary,
           renderedFiles: validated.plan.files.map((f) => f.path),
@@ -354,7 +402,7 @@ function executeTool(name: string, args: Record<string, unknown>): Record<string
           save: args.save === true,
           overwrite: args.overwrite === true,
         });
-        return toolResult(res);
+        return ok(res);
       }
       case "check_toolchains": {
         const bpId = typeof args.blueprint === "string" ? args.blueprint.trim() : "";
@@ -366,19 +414,20 @@ function executeTool(name: string, args: Record<string, unknown>): Record<string
             requires: bp.requires,
             after: bp.after,
           });
-          return toolResult({ blueprint: bp.id, toolchains, missing: toolchains.filter((t) => !t.installed) });
+          return ok({ blueprint: bp.id, toolchains, missing: toolchains.filter((t) => !t.installed) });
         }
         const toolchains = detectAllToolchains();
-        return toolResult({ toolchains, installedCount: toolchains.filter((t) => t.installed).length, total: toolchains.length });
+        return ok({ toolchains, installedCount: toolchains.filter((t) => t.installed).length, total: toolchains.length });
       }
       case "detect_environment": {
         const config = loadConfig();
         const agents = detectAgents();
         const editors = detectEditors();
-        return toolResult({
+        return ok({
           agents: {
             configured: config.agent,
             selected: selectAgent(config.agent, agents)?.id ?? null,
+            detected: agents,
             verified: agents,
           },
           editors: {
@@ -388,22 +437,28 @@ function executeTool(name: string, args: Record<string, unknown>): Record<string
           },
         });
       }
+      case "get_cache_status": {
+        const includeVersion = args.includeVersion !== false;
+        const generators = listOfficialGenerators({ includeVersion });
+        const stats = getGeneratorCacheStats({ statuses: generators });
+        return ok({ stats, generators });
+      }
       case "list_docs": {
-        return toolResult({ docs: DOCS.map((d) => ({ slug: d.slug, title: d.title, summary: d.summary, uri: `memar://docs/${d.slug}` })) });
+        return ok({ docs: DOCS.map((d) => ({ slug: d.slug, title: d.title, summary: d.summary, uri: `memar://docs/${d.slug}` })) });
       }
       case "read_doc": {
         const doc = findDoc(String(args.slug ?? ""));
-        if (!doc) return toolResult({ error: `Unknown doc slug "${String(args.slug ?? "")}". Available: ${DOCS.map((d) => d.slug).join(", ")}` }, true);
-        return toolResult(doc.content);
+        if (!doc) return err({ error: `Unknown doc slug "${String(args.slug ?? "")}". Available: ${DOCS.map((d) => d.slug).join(", ")}` });
+        return ok(doc.content);
       }
       default:
-        return toolResult({ error: `Unknown tool "${name}".` }, true);
+        return err({ error: `Unknown tool "${name}".` });
     }
   } catch (error) {
     const payload = isMemarError(error)
       ? { code: error.code, error: error.message, ...(error.hint ? { hint: error.hint } : {}) }
       : { error: errorMessage(error) };
-    return toolResult(payload, true);
+    return err(payload);
   }
 }
 
@@ -426,8 +481,41 @@ function checkModernMetaVersion(params: Record<string, unknown> | undefined): st
 function capabilitiesObject(): Record<string, unknown> {
   return {
     tools: { listChanged: false },
-    resources: { listChanged: false },
+    resources: { subscribe: false, listChanged: false },
     prompts: { listChanged: false },
+    completions: {},
+    logging: {},
+  };
+}
+
+function handleCompletion(params: Record<string, unknown>): { values: string[]; total: number; hasMore: boolean } {
+  const ref = (params.ref && typeof params.ref === "object" ? params.ref : {}) as Record<string, unknown>;
+  const arg = (params.argument && typeof params.argument === "object" ? params.argument : {}) as Record<string, unknown>;
+  const argName = typeof arg.name === "string" ? arg.name : "";
+  const prefix = typeof arg.value === "string" ? arg.value.trim().toLowerCase() : "";
+
+  let candidates: string[] = [];
+  if (ref.type === "ref/resource") {
+    const uri = typeof ref.uri === "string" ? ref.uri : "";
+    if (uri.startsWith("memar://blueprints/") || argName === "id") {
+      candidates = loadRegistry().blueprints.map((b) => b.id);
+    } else if (uri.startsWith("memar://docs/") || argName === "slug") {
+      candidates = DOCS.map((d) => d.slug);
+    }
+  } else if (ref.type === "ref/prompt") {
+    if (argName === "stack") {
+      candidates = ["TypeScript Bun API", "Python FastAPI", "Go HTTP Service", "Rust CLI", "React + Vite"];
+    } else if (argName === "goal") {
+      candidates = loadRegistry().blueprints.map((b) => `${b.name} (${b.id})`);
+    }
+  }
+
+  const matched = candidates.filter((item) => item.toLowerCase().includes(prefix));
+  const limit = 25;
+  return {
+    values: matched.slice(0, limit),
+    total: matched.length,
+    hasMore: matched.length > limit,
   };
 }
 
@@ -435,16 +523,28 @@ function capabilitiesObject(): Record<string, unknown> {
  * Handle a single JSON-RPC 2.0 MCP message (stateless `2026-07-28` or handshake `2025-11-25` and earlier).
  * Returns `null` for notifications that must not receive a reply.
  */
-export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
+export function handleMcpMessage(msg: JsonRpcRequest, session?: McpSessionContext): JsonRpcResponse | null {
   const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== undefined;
   const id = hasId ? (msg.id ?? null) : null;
-  const method = msg.method ?? "";
-  const params = msg.params ?? {};
+
+  if (msg.jsonrpc !== undefined && msg.jsonrpc !== "2.0") {
+    return hasId ? { jsonrpc: "2.0", id, error: { code: -32600, message: "Invalid Request: jsonrpc must be \"2.0\"" } } : null;
+  }
+  if (typeof msg.method !== "string" || msg.method.trim() === "") {
+    return hasId ? { jsonrpc: "2.0", id, error: { code: -32600, message: "Invalid Request: missing method" } } : null;
+  }
+
+  const method = msg.method;
+  const params = msg.params && typeof msg.params === "object" && !Array.isArray(msg.params) ? msg.params : {};
 
   // Notifications carry no `id` and never receive a response.
   if (!hasId) return null;
 
   if (method === "ping") {
+    return { jsonrpc: "2.0", id, result: {} };
+  }
+
+  if (method === "logging/setLevel") {
     return { jsonrpc: "2.0", id, result: {} };
   }
 
@@ -462,6 +562,7 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
         },
       };
     }
+    if (session) session.negotiatedVersion = MODERN_VERSION;
     return {
       jsonrpc: "2.0",
       id,
@@ -480,11 +581,13 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
   // Legacy handshake negotiation (MCP 2025-11-25 and earlier).
   if (method === "initialize") {
     const requested = typeof params.protocolVersion === "string" ? params.protocolVersion : undefined;
+    const negotiated = negotiateLegacyVersion(requested);
+    if (session) session.negotiatedVersion = negotiated;
     return {
       jsonrpc: "2.0",
       id,
       result: {
-        protocolVersion: negotiateLegacyVersion(requested),
+        protocolVersion: negotiated,
         capabilities: capabilitiesObject(),
         serverInfo: SERVER_INFO,
         instructions: SERVER_INSTRUCTIONS,
@@ -506,12 +609,14 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
     };
   }
 
+  const isModern = !session?.negotiatedVersion || session.negotiatedVersion >= MODERN_VERSION;
+
   switch (method) {
     case "tools/list":
       return {
         jsonrpc: "2.0",
         id,
-        result: { resultType: "complete", tools: MCP_TOOLS },
+        result: withModernMeta({ tools: MCP_TOOLS }, isModern),
       };
 
     case "tools/call": {
@@ -530,13 +635,19 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
       return {
         jsonrpc: "2.0",
         id,
-        result: executeTool(toolName, toolArgs),
+        result: executeTool(toolName, toolArgs, isModern),
       };
     }
 
     case "resources/list": {
       const registry = loadRegistry();
       const resources = [
+        {
+          uri: "memar://cache/stats",
+          name: "Generator Cache Stats",
+          description: "Live SHA-256 generator cache v2 health, TTL, and disk usage statistics.",
+          mimeType: "application/json",
+        },
         ...DOCS.map((doc) => ({
           uri: `memar://docs/${doc.slug}`,
           name: doc.title,
@@ -550,21 +661,32 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
           mimeType: "application/yaml",
         })),
       ];
-      return { jsonrpc: "2.0", id, result: { resultType: "complete", resources } };
+      return { jsonrpc: "2.0", id, result: withModernMeta({ resources }, isModern) };
     }
+
+    case "resources/templates/list":
+      return { jsonrpc: "2.0", id, result: withModernMeta({ resourceTemplates: MCP_RESOURCE_TEMPLATES }, isModern) };
 
     case "resources/read": {
       const uri = typeof params.uri === "string" ? params.uri : "";
+      if (uri === "memar://cache/stats") {
+        const stats = getGeneratorCacheStats();
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: withModernMeta(
+            { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(stats, null, 2) }] },
+            isModern,
+          ),
+        };
+      }
       if (uri.startsWith("memar://docs/")) {
         const doc = findDoc(uri.slice("memar://docs/".length));
         if (!doc) return { jsonrpc: "2.0", id, error: { code: -32002, message: `Resource not found: ${uri}` } };
         return {
           jsonrpc: "2.0",
           id,
-          result: {
-            resultType: "complete",
-            contents: [{ uri, mimeType: "text/markdown", text: doc.content }],
-          },
+          result: withModernMeta({ contents: [{ uri, mimeType: "text/markdown", text: doc.content }] }, isModern),
         };
       }
       if (uri.startsWith("memar://blueprints/")) {
@@ -573,10 +695,7 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
           return {
             jsonrpc: "2.0",
             id,
-            result: {
-              resultType: "complete",
-              contents: [{ uri, mimeType: "application/yaml", text: bp.raw }],
-            },
+            result: withModernMeta({ contents: [{ uri, mimeType: "application/yaml", text: bp.raw }] }, isModern),
           };
         } catch {
           return { jsonrpc: "2.0", id, error: { code: -32002, message: `Resource not found: ${uri}` } };
@@ -586,7 +705,7 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
     }
 
     case "prompts/list":
-      return { jsonrpc: "2.0", id, result: { resultType: "complete", prompts: MCP_PROMPTS } };
+      return { jsonrpc: "2.0", id, result: withModernMeta({ prompts: MCP_PROMPTS }, isModern) };
 
     case "prompts/get": {
       const promptName = typeof params.name === "string" ? params.name : "";
@@ -600,19 +719,21 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
         return {
           jsonrpc: "2.0",
           id,
-          result: {
-            resultType: "complete",
-            description: "Scaffold a project using Memar.",
-            messages: [
-              {
-                role: "user",
-                content: {
-                  type: "text",
-                  text: `Use Memar MCP tools to scaffold ${goal}${parent}. First call \`list_blueprints\`, check required tools with \`check_toolchains\`, preview with \`preview_project\`, and then call \`create_project\` only after confirming the target path is safe.`,
+          result: withModernMeta(
+            {
+              description: "Scaffold a project using Memar.",
+              messages: [
+                {
+                  role: "user",
+                  content: {
+                    type: "text",
+                    text: `Use Memar MCP tools to scaffold ${goal}${parent}. First call \`list_blueprints\`, check required tools with \`check_toolchains\`, preview with \`preview_project\`, and then call \`create_project\` only after confirming the target path is safe.`,
+                  },
                 },
-              },
-            ],
-          },
+              ],
+            },
+            isModern,
+          ),
         };
       }
       if (promptName === "create-blueprint") {
@@ -620,23 +741,32 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
         return {
           jsonrpc: "2.0",
           id,
-          result: {
-            resultType: "complete",
-            description: "Author and validate a reusable Memar blueprint.",
-            messages: [
-              {
-                role: "user",
-                content: {
-                  type: "text",
-                  text: `Read \`memar://docs/blueprints\`, then design a clean Memar YAML blueprint for ${stack}. Validate it with \`validate_blueprint\` before presenting it.`,
+          result: withModernMeta(
+            {
+              description: "Author and validate a reusable Memar blueprint.",
+              messages: [
+                {
+                  role: "user",
+                  content: {
+                    type: "text",
+                    text: `Read \`memar://docs/blueprints\`, then design a clean Memar YAML blueprint for ${stack}. Validate it with \`validate_blueprint\` before presenting it.`,
+                  },
                 },
-              },
-            ],
-          },
+              ],
+            },
+            isModern,
+          ),
         };
       }
       return { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown prompt: ${promptName}` } };
     }
+
+    case "completion/complete":
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: withModernMeta({ completion: handleCompletion(params) }, isModern),
+      };
 
     default:
       return { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } };
@@ -646,6 +776,7 @@ export function handleMcpMessage(msg: JsonRpcRequest): JsonRpcResponse | null {
 /** Run the Memar MCP server over newline-delimited JSON-RPC 2.0 on stdio. */
 export async function runMcpStdioServer(): Promise<number> {
   const decoder = new TextDecoder();
+  const session: McpSessionContext = {};
   let buffer = "";
 
   const writeResponse = (response: JsonRpcResponse) => {
@@ -655,6 +786,10 @@ export async function runMcpStdioServer(): Promise<number> {
   const processLine = (line: string) => {
     const trimmed = line.trim();
     if (!trimmed) return;
+    if (Buffer.byteLength(trimmed, "utf8") > MAX_STDIO_LINE_BYTES) {
+      writeResponse({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request exceeds maximum frame size (16 MB)" } });
+      return;
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(trimmed);
@@ -670,7 +805,7 @@ export async function runMcpStdioServer(): Promise<number> {
       const replies: JsonRpcResponse[] = [];
       for (const item of parsed) {
         if (item && typeof item === "object" && !Array.isArray(item)) {
-          const reply = handleMcpMessage(item as JsonRpcRequest);
+          const reply = handleMcpMessage(item as JsonRpcRequest, session);
           if (reply) replies.push(reply);
         } else {
           replies.push({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
@@ -685,12 +820,17 @@ export async function runMcpStdioServer(): Promise<number> {
       writeResponse({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
       return;
     }
-    const reply = handleMcpMessage(parsed as JsonRpcRequest);
+    const reply = handleMcpMessage(parsed as JsonRpcRequest, session);
     if (reply) writeResponse(reply);
   };
 
   for await (const chunk of process.stdin) {
     buffer += decoder.decode(chunk, { stream: true });
+    if (buffer.length > MAX_STDIO_LINE_BYTES) {
+      buffer = "";
+      writeResponse({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request exceeds maximum frame size (16 MB)" } });
+      continue;
+    }
     let newlineIndex = buffer.indexOf("\n");
     while (newlineIndex >= 0) {
       const line = buffer.slice(0, newlineIndex);

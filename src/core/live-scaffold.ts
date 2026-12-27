@@ -13,6 +13,19 @@ export const CACHE_SCHEMA_VERSION = 2;
 /** Default freshness window before cached official templates are flagged as outdated (14 days). */
 export const DEFAULT_CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
+/** Effective cache TTL in ms (respects `MEMAR_CACHE_TTL_DAYS` when set to a positive number). */
+export function resolveCacheTtlMs(overrideMs?: number): number {
+  if (typeof overrideMs === "number" && Number.isFinite(overrideMs) && overrideMs > 0) return overrideMs;
+  const raw = process.env.MEMAR_CACHE_TTL_DAYS?.trim();
+  if (raw) {
+    const days = Number(raw);
+    if (Number.isFinite(days) && days > 0 && days <= 3650) {
+      return Math.round(days * 24 * 60 * 60 * 1000);
+    }
+  }
+  return DEFAULT_CACHE_TTL_MS;
+}
+
 export type CacheHealth = "fresh" | "outdated" | "corrupted" | "uncached";
 export type CacheStaleReason = "tool-updated" | "expired" | "missing-file" | "corrupted";
 
@@ -44,6 +57,7 @@ export interface GeneratorCacheEntry {
 
 interface CacheIndexDocument {
   version: number;
+  updatedAt: string;
   entries: Record<string, GeneratorCacheEntry>;
 }
 
@@ -286,6 +300,7 @@ export function readCacheIndex(): Record<string, GeneratorCacheEntry> {
 export function writeCacheIndex(entries: Record<string, GeneratorCacheEntry>): void {
   const doc: CacheIndexDocument = {
     version: CACHE_SCHEMA_VERSION,
+    updatedAt: new Date().toISOString(),
     entries,
   };
   writeFileAtomic(cacheIndexPath(), `${JSON.stringify(doc, null, 2)}\n`);
@@ -320,8 +335,8 @@ export function evaluateCacheHealth(
   if (currentToolVersion && entry.toolVersion && currentToolVersion !== entry.toolVersion) {
     return { health: "outdated", staleReason: "tool-updated", ageDays };
   }
-  const ttlMs = options.ttlMs ?? DEFAULT_CACHE_TTL_MS;
-  if (ageMs !== null && ageMs > ttlMs) {
+  const ttlMs = resolveCacheTtlMs(options.ttlMs);
+  if (ageMs === null || ageMs > ttlMs) {
     return { health: "outdated", staleReason: "expired", ageDays };
   }
   return { health: "fresh", staleReason: null, ageDays };
@@ -336,13 +351,15 @@ export function findOfficialGenerator(id: string): OfficialGeneratorSpec | undef
 /** List all official generators alongside toolchain readiness, integrity, and freshness metadata. */
 export function listOfficialGenerators(options: { includeVersion?: boolean; ttlMs?: number; now?: Date } = {}): GeneratorStatus[] {
   const index = readCacheIndex();
+  const ttlMs = resolveCacheTtlMs(options.ttlMs);
   return OFFICIAL_GENERATORS.map((spec) => {
     const toolSpec = findToolchainSpec(spec.toolchainId);
-    const detected = toolSpec ? detectToolchain(toolSpec, { includeVersion: options.includeVersion }) : null;
     const entry = index[spec.id];
+    const shouldProbeVersion = options.includeVersion !== false;
+    const detected = toolSpec ? detectToolchain(toolSpec, { includeVersion: shouldProbeVersion }) : null;
     const health = evaluateCacheHealth(entry, detected?.version ?? null, {
       now: options.now,
-      ttlMs: options.ttlMs,
+      ttlMs,
       verifyChecksum: true,
     });
     return {
@@ -367,13 +384,48 @@ export function listOfficialGenerators(options: { includeVersion?: boolean; ttlM
 }
 
 /** Compute aggregate health and disk-usage statistics for the generator cache. */
-export function getGeneratorCacheStats(options: { ttlMs?: number; now?: Date } = {}): GeneratorCacheStats {
-  const statuses = listOfficialGenerators({ includeVersion: false, ttlMs: options.ttlMs, now: options.now });
+export function getGeneratorCacheStats(
+  options: { ttlMs?: number; now?: Date; statuses?: GeneratorStatus[]; includeVersion?: boolean } = {},
+): GeneratorCacheStats {
+  const ttlMs = resolveCacheTtlMs(options.ttlMs);
+  const index = readCacheIndex();
+  const statuses =
+    options.statuses ??
+    OFFICIAL_GENERATORS.map((spec) => {
+      const entry = index[spec.id];
+      const toolSpec = findToolchainSpec(spec.toolchainId);
+      // Only probe tool versions for cached entries (or when explicitly asked) so stats stay fast AND accurate.
+      const shouldProbe = options.includeVersion === true || (options.includeVersion !== false && Boolean(entry));
+      const detected = toolSpec ? detectToolchain(toolSpec, { includeVersion: shouldProbe }) : null;
+      const health = evaluateCacheHealth(entry, detected?.version ?? null, {
+        now: options.now,
+        ttlMs,
+        verifyChecksum: true,
+      });
+      return {
+        id: spec.id,
+        name: spec.name,
+        language: spec.language,
+        ...(spec.runtime ? { runtime: spec.runtime } : {}),
+        category: spec.category,
+        description: spec.description,
+        toolchainId: spec.toolchainId,
+        commandPreview: spec.commandPreview,
+        after: spec.after,
+        tags: spec.tags,
+        toolInstalled: Boolean(detected?.installed),
+        toolVersion: detected?.version ?? null,
+        cached: entry ?? null,
+        health: health.health,
+        staleReason: health.staleReason,
+        ageDays: health.ageDays,
+      };
+    });
   const cached = statuses.filter((s) => s.cached !== null);
   return {
     schemaVersion: CACHE_SCHEMA_VERSION,
     indexPath: cacheIndexPath(),
-    ttlDays: Math.round((options.ttlMs ?? DEFAULT_CACHE_TTL_MS) / (24 * 60 * 60 * 1000)),
+    ttlDays: Math.round(ttlMs / (24 * 60 * 60 * 1000)),
     totalCached: cached.length,
     fresh: cached.filter((s) => s.health === "fresh").length,
     outdated: cached.filter((s) => s.health === "outdated").length,
@@ -465,11 +517,25 @@ export interface SyncGeneratorResult {
   yaml: string;
 }
 
+const IN_FLIGHT_SYNCS = new Map<string, Promise<SyncGeneratorResult>>();
+
 /**
  * Run an official upstream CLI generator into a temp directory, capture its file structure
  * as a reusable YAML blueprint in `~/.memar/templates`, and record integrity-verified cache metadata.
+ * Concurrent syncs for the same generator id are coalesced safely.
  */
 export async function syncOfficialGenerator(id: string): Promise<SyncGeneratorResult> {
+  const key = id.trim().toLowerCase();
+  const existing = IN_FLIGHT_SYNCS.get(key);
+  if (existing) return existing;
+  const run = runSyncOfficialGenerator(id).finally(() => {
+    IN_FLIGHT_SYNCS.delete(key);
+  });
+  IN_FLIGHT_SYNCS.set(key, run);
+  return run;
+}
+
+async function runSyncOfficialGenerator(id: string): Promise<SyncGeneratorResult> {
   const spec = findOfficialGenerator(id);
   if (!spec) {
     throw new MemarError("NOT_FOUND", `Unknown official generator "${id}".`, {
@@ -486,7 +552,7 @@ export async function syncOfficialGenerator(id: string): Promise<SyncGeneratorRe
   }
 
   const binName = executableForSpec(spec);
-  const binPath = Bun.which(binName);
+  const binPath = Bun.which(binName) ?? (detected.binary === binName ? detected.path : null);
   if (!binPath) {
     throw new MemarError("NOT_FOUND", `"${binName}" was not found on PATH.`, {
       hint: `Make sure ${toolSpec?.name ?? binName} is installed and available on PATH.`,
@@ -751,14 +817,15 @@ export function snapshotDirectoryToBlueprint(
   return { yaml, id, name, language, fileCount: files.length };
 }
 
-/** Prune corrupted or missing entries from the cache index (self-healing maintenance). */
+/** Prune corrupted, missing, or orphaned entries from the cache index (self-healing maintenance). */
 export function pruneGeneratorCache(): { pruned: string[]; freedBytes: number } {
   const index = readCacheIndex();
   const pruned: string[] = [];
   let freedBytes = 0;
   for (const [id, entry] of Object.entries(index)) {
+    const isUnknown = !findOfficialGenerator(id);
     const check = evaluateCacheHealth(entry, null, { verifyChecksum: true });
-    if (check.health === "corrupted") {
+    if (isUnknown || check.health === "corrupted") {
       if (isInsideMemarHome(entry.blueprintPath) && existsSync(entry.blueprintPath)) {
         try {
           freedBytes += statSync(entry.blueprintPath).size;

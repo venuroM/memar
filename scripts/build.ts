@@ -1,5 +1,16 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+
+const OPENTUI_OPTIONAL_PACKAGES = [
+  "@opentui/core-darwin-x64",
+  "@opentui/core-darwin-arm64",
+  "@opentui/core-linux-x64",
+  "@opentui/core-linux-arm64",
+  "@opentui/core-linux-x64-musl",
+  "@opentui/core-linux-arm64-musl",
+  "@opentui/core-win32-x64",
+  "@opentui/core-win32-arm64",
+];
 
 function parseFlag(name: string): string | undefined {
   const args = process.argv.slice(2);
@@ -23,6 +34,13 @@ mkdirSync(dirname(outfile), { recursive: true });
 const bunBin = process.execPath;
 const buildArgs = ["build", "./src/cli.ts", "--compile", "--minify", "--outfile", outfile];
 if (target) buildArgs.push(`--target=${target}`);
+
+// Externalize uninstalled platform-specific @opentui native packages (e.g. -musl on glibc Linux).
+for (const pkg of OPENTUI_OPTIONAL_PACKAGES) {
+  if (!existsSync(join("node_modules", ...pkg.split("/")))) {
+    buildArgs.push("--external", pkg);
+  }
+}
 
 console.log(`Building Memar standalone binary${target ? ` (${target})` : ""} → ${outfile}`);
 

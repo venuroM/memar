@@ -99,13 +99,16 @@ args = ["mcp"]
 | `validate_blueprint` | Yes | Validate YAML/JSON blueprint source via dry-run render |
 | `snapshot_folder_to_blueprint` | Conditional | Capture a local folder into a reusable YAML blueprint |
 | `check_toolchains` | Yes | Check compilers/runtimes (or blueprint requirements) |
-| `detect_environment` | Yes | Report verified CLI agents and detected code editors |
+| `detect_environment` | Yes | Report detected CLI coding agents and code editors |
+| `get_cache_status` | Yes | Inspect SHA-256 generator cache v2 health, TTL, and disk stats |
 | `list_docs` | Yes | List built-in documentation topics |
 | `read_doc` | Yes | Read any Markdown guide inside `docs/` |
 
-## Resources & prompts
+## Resources, templates, completions & prompts
 
-- **Resources:** `memar://blueprints/<id>` (YAML source) and `memar://docs/<slug>` (Markdown docs).
+- **Resources:** `memar://cache/stats` (JSON cache health), `memar://blueprints/<id>` (YAML source), and `memar://docs/<slug>` (Markdown docs).
+- **Resource templates (`resources/templates/list`):** `memar://blueprints/{id}` and `memar://docs/{slug}`.
+- **Completions (`completion/complete`):** live autocomplete for blueprint IDs, doc slugs, and prompt arguments.
 - **Prompts:** `scaffold-project` and `create-blueprint`.
 
 ## Security boundaries

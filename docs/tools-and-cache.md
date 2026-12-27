@@ -25,7 +25,7 @@ memar templates sync --prune         # remove corrupted or missing cache entries
 memar templates sync --clear <id>    # delete one cached entry
 ```
 
-Cache metadata lives in `~/.memar/cache-index.json` (schema v2, atomic temp+rename writes, 14-day TTL, automatic version-drift detection, backward compatible with v1).
+Cache metadata lives in `~/.memar/cache-index.json` (schema v2, atomic temp+rename writes, 14-day TTL configurable via `MEMAR_CACHE_TTL_DAYS`, automatic version-drift detection, concurrent sync coalescing, backward compatible with v1).
 
 ## Agent & editor detection
 

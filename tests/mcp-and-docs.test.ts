@@ -122,6 +122,53 @@ describe("dual-era MCP server", () => {
     const unknown = handleMcpMessage({ jsonrpc: "2.0", id: 9, method: "does/not/exist" });
     expect(unknown?.error?.code).toBe(-32601);
   });
+
+  test("supports resource templates, completions, cache status, logging/setLevel, and legacy era fidelity", () => {
+    const templates = handleMcpMessage({ jsonrpc: "2.0", id: 10, method: "resources/templates/list" });
+    const uriTemplates = (templates?.result?.resourceTemplates as Array<{ uriTemplate: string }>).map((t) => t.uriTemplate);
+    expect(uriTemplates).toContain("memar://blueprints/{id}");
+    expect(uriTemplates).toContain("memar://docs/{slug}");
+
+    const completion = handleMcpMessage({
+      jsonrpc: "2.0",
+      id: 11,
+      method: "completion/complete",
+      params: { ref: { type: "ref/resource", uri: "memar://blueprints/{id}" }, argument: { name: "id", value: "rust" } },
+    });
+    const values = (completion?.result?.completion as { values: string[] }).values;
+    expect(values).toContain("rust-cli");
+
+    const cacheRes = handleMcpMessage({
+      jsonrpc: "2.0",
+      id: 12,
+      method: "resources/read",
+      params: { uri: "memar://cache/stats" },
+    });
+    const cacheText = (cacheRes?.result?.contents as Array<{ text: string }>)[0]?.text ?? "";
+    expect(JSON.parse(cacheText).schemaVersion).toBe(2);
+
+    const cacheTool = handleMcpMessage({
+      jsonrpc: "2.0",
+      id: 13,
+      method: "tools/call",
+      params: { name: "get_cache_status", arguments: { includeVersion: false } },
+    });
+    expect((cacheTool?.result?.structuredContent as { stats: { schemaVersion: number } }).stats.schemaVersion).toBe(2);
+
+    const logLevel = handleMcpMessage({ jsonrpc: "2.0", id: 14, method: "logging/setLevel", params: { level: "info" } });
+    expect(logLevel?.result).toEqual({});
+
+    // Legacy handshake session omits modern-only `resultType`.
+    const session = {};
+    handleMcpMessage({ jsonrpc: "2.0", id: 15, method: "initialize", params: { protocolVersion: "2025-11-25" } }, session);
+    const legacyList = handleMcpMessage({ jsonrpc: "2.0", id: 16, method: "tools/list" }, session);
+    expect(legacyList?.result?.resultType).toBeUndefined();
+    expect(Array.isArray(legacyList?.result?.tools)).toBe(true);
+
+    // Invalid JSON-RPC version returns -32600.
+    const invalid = handleMcpMessage({ jsonrpc: "1.0", id: 17, method: "ping" });
+    expect(invalid?.error?.code).toBe(-32600);
+  });
 });
 
 describe("built-in docs", () => {

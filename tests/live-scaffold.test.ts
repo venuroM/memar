@@ -128,6 +128,13 @@ describe("generator cache schema v2", () => {
     };
     expect(evaluateCacheHealth(expiredEntry, "1.4.5", { now }).staleReason).toBe("expired");
 
+    const invalidDateEntry = { ...freshEntry, cachedAt: "not-a-valid-date" };
+    expect(evaluateCacheHealth(invalidDateEntry, "1.4.5", { now })).toEqual({
+      health: "outdated",
+      staleReason: "expired",
+      ageDays: null,
+    });
+
     const missingEntry = { ...freshEntry, blueprintPath: join(tempHome, "does-not-exist.yaml") };
     expect(evaluateCacheHealth(missingEntry, "1.4.5", { now })).toEqual({
       health: "corrupted",

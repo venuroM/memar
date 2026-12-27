@@ -918,7 +918,8 @@ export async function handleApi(req: Request, url: URL): Promise<Response> {
     /* ---- /api/generators ---- */
     if (pathname === "/api/generators") {
       if (method !== "GET") return methodNotAllowed(method, pathname);
-      return jsonResponse({ ok: true, generators: listOfficialGenerators(), stats: getGeneratorCacheStats() });
+      const generators = listOfficialGenerators();
+      return jsonResponse({ ok: true, generators, stats: getGeneratorCacheStats({ statuses: generators }) });
     }
     if (pathname === "/api/generators/sync") {
       if (method !== "POST") return methodNotAllowed(method, pathname);
