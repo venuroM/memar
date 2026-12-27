@@ -71,6 +71,10 @@ chmod 755 "${BIN_PATH}.tmp"
 mv "${BIN_PATH}.tmp" "$BIN_PATH"
 
 info "Installed binary to ${BIN_PATH}"
+if [ "${MEMAR_NO_PATH:-0}" = "1" ]; then
+  info "PATH unchanged. Run $BIN_PATH --version"
+  exit 0
+fi
 
 # Add $INSTALL_DIR to shell profiles idempotently using the same marker block as `memar install`.
 add_to_profile() {

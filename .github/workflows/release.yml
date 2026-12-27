@@ -5,26 +5,87 @@ on:
     branches: [main, master]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing v* tag to build and publish. Leave empty for a test build on a branch."
+        required: false
+        type: string
+      build_run_id:
+        description: "Optional successful main/master push run for the same commit. Reuse its five binaries."
+        required: false
+        type: string
+
+concurrency:
+  group: binaries-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   verify:
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      tag: ${{ steps.source.outputs.tag }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          persist-credentials: false
+      - name: Resolve release source
+        id: source
+        env:
+          TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+        run: |
+          if [[ -n "$TAG" ]]; then
+            [[ "$TAG" == v?* ]] && git check-ref-format "refs/tags/$TAG" || {
+              echo "::error::Expected an existing version tag starting with v"
+              exit 1
+            }
+          fi
+          if [[ -n "$TAG" && "$TAG" != "v$(jq -r .version package.json)" ]]; then
+            echo "::error::Tag and package.json version disagree"
+            exit 1
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Building $(git rev-parse HEAD) for ${TAG:-Actions artifacts only}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify provenance of requested build
+        if: inputs.build_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.build_run_id }}
+          COMMIT: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Expected a numeric run ID"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+            jq -e --arg sha "$COMMIT" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha == $sha and (.head_repository.full_name | ascii_downcase) == ($repo | ascii_downcase) and
+              .path == ".github/workflows/release.yml" and .event == "push" and
+              (.head_branch == "main" or .head_branch == "master") and .conclusion == "success"
+            ' || { echo "::error::Build must be a successful release workflow push on main/master at the exact same commit"; exit 1; }
+          echo "Reusing binaries from run $RUN_ID" >> "$GITHUB_STEP_SUMMARY"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test
       - run: bun run scripts/check-presets.ts
       - run: bun run scripts/smoke-web.ts
 
+  projects:
+    needs: verify
+    uses: ./.github/workflows/generated.yml
+    with:
+      sha: ${{ needs.verify.outputs.sha }}
+
   build:
     needs: verify
+    if: inputs.build_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -47,11 +108,14 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -62,54 +126,95 @@ jobs:
       - name: Smoke-test compiled binary
         shell: bash
         run: |
-          ./dist/${{ matrix.artifact }} --version
+          binary="./dist/${{ matrix.artifact }}"
+          test "$("$binary" --version)" = "$(bun -p 'require("./package.json").version')"
+          "$binary" new web-static "$RUNNER_TEMP/memar-smoke" -y --json > smoke.json
+          test -s "$RUNNER_TEMP/memar-smoke/index.html"
           ./dist/${{ matrix.artifact }} list > /dev/null
           ./dist/${{ matrix.artifact }} docs > /dev/null
 
       - name: Upload binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.artifact }}
+          overwrite: true
           path: dist/${{ matrix.artifact }}
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [verify, build, projects]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' && needs.projects.result == 'success' &&
+      (needs.build.result == 'success' || (inputs.build_run_id != '' && needs.build.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
 
       - name: Download all built binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v6
         with:
-          path: release-assets
-          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run_id || github.run_id }}
+          path: artifacts
+          pattern: "memar-*"
+          merge-multiple: false
 
       - name: Copy installer scripts & generate SHA256SUMS.txt
         env:
           REPO: ${{ github.repository }}
         run: |
+          mkdir release-assets
+          for file in memar-linux-{x64,arm64} memar-darwin-{x64,arm64} memar-windows-x64.exe; do
+            cp "artifacts/$file/$file" "release-assets/$file"
+          done
           sed "s|VenuroM/memar|${REPO}|g" scripts/install.sh > release-assets/install.sh
           sed "s|VenuroM/memar|${REPO}|g" scripts/install.ps1 > release-assets/install.ps1
           cd release-assets
-          sha256sum memar-* > SHA256SUMS.txt
+          for file in memar-linux-{x64,arm64} memar-darwin-{x64,arm64} memar-windows-x64.exe install.sh install.ps1; do
+            test -s "$file" || { echo "::error::Missing or empty asset $file"; exit 1; }
+          done
+          sha256sum memar-* install.sh install.ps1 > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload combined bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: memar-release-bundle
+          overwrite: true
           path: release-assets/*
 
-      - name: Publish GitHub Release (on v* tags)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            release-assets/memar-*
-            release-assets/install.sh
-            release-assets/install.ps1
-            release-assets/SHA256SUMS.txt
+      - name: Explain branch builds
+        if: needs.verify.outputs.tag == ''
+        run: echo 'Download memar-release-bundle from Artifacts. To publish, push a v* tag or run this workflow with release_tag.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish or repair GitHub Release
+        if: needs.verify.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          COMMIT: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          remote=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          [[ "$remote" == "$COMMIT" ]] || { echo "::error::Tag moved during build"; exit 1; }
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* --verify-tag --generate-notes
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[].name' > uploaded.txt
+          for file in release-assets/*; do
+            grep -Fxq "$(basename "$file")" uploaded.txt || { echo "::error::Upload missing $file"; exit 1; }
+          done
+          mkdir verified
+          gh release download "$TAG" --dir verified --pattern 'memar-*' --pattern 'install.*' --pattern SHA256SUMS.txt
+          cmp release-assets/SHA256SUMS.txt verified/SHA256SUMS.txt
+          (cd verified && sha256sum --check SHA256SUMS.txt)
+          gh release view "$TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

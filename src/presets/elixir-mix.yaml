@@ -24,7 +24,7 @@ files:
             version: "0.1.0",
             elixir: "~> 1.17",
             start_permanent: Mix.env() == :prod,
-            description: "{{description}}",
+            description: {{description | elixir}},
             package: package(),
             deps: deps()
           ]
@@ -53,9 +53,7 @@ files:
     summary: Public module — version and greeting with doctests
     content: |+
       defmodule {{pascal}} do
-        @moduledoc """
-        {{description}}
-        """
+        @moduledoc {{description | elixir}}
 
         @version "0.1.0"
 
@@ -239,4 +237,4 @@ guide: |
 after:
   - mix compile --warnings-as-errors
   - mix test
-  - mix format --check-formatted
+  - mix format

@@ -14,6 +14,14 @@ const FILTERS: Record<string, (value: string) => string> = {
   upper: (v) => v.toUpperCase(),
   lower: (v) => v.toLowerCase(),
   trim: (v) => v.trim(),
+  json: (v) => JSON.stringify(v),
+  toml: (v) => JSON.stringify(v).replace(/\u007f/g, "\\u007f"),
+  markup: (v) => v.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;"),
+  // Both languages interpolate hashes inside double-quoted strings.
+  ruby: (v) => JSON.stringify(v).replace(/#(?=[{@$])/g, "\\#"),
+  elixir: (v) => JSON.stringify(v).replaceAll("#{", "\\#{"),
+  line: (v) => v.replace(/[\r\n]+/g, " "),
 };
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;

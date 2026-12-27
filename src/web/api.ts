@@ -1,3 +1,4 @@
+import type { AfterStepDef } from "../core/template.ts";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -50,7 +51,7 @@ import {
   saveCustomBlueprint,
   validateBlueprintSource,
 } from "../core/registry.ts";
-import { classifyCommand, runCommands } from "../core/runner.ts";
+import { classifyCommand, runCommands, shouldRunSetup } from "../core/runner.ts";
 import {
   dismissDefaultSuggestion,
   getDefaultBlueprintInfo,
@@ -191,10 +192,8 @@ function blueprintDetail(blueprint: LoadedBlueprint): BlueprintDetail {
     filePath: blueprint.filePath ?? null,
     author: blueprint.author ?? null,
     guide: blueprint.guide ?? null,
-    afterSteps:
-      blueprint.afterSteps && blueprint.afterSteps.length > 0
-        ? blueprint.afterSteps
-        : blueprint.after.map((run) => ({ run })),
+    afterSteps: (blueprint.afterSteps?.length ? blueprint.afterSteps : blueprint.after.map((run) => ({ run })))
+      .map((step: AfterStepDef) => ({ ...step, auto: shouldRunSetup({ command: step.run, auto: step.auto }) })),
     directories: blueprint.directories,
     fileDefs: blueprint.files.map((file) => ({
       path: file.path,
@@ -542,7 +541,7 @@ function createPayload(body: Record<string, unknown>) {
     return {
       command: step.command,
       ...(step.label ? { label: step.label } : {}),
-      auto: step.auto ?? !info.longRunning,
+      auto: shouldRunSetup(step),
       longRunning: info.longRunning,
       available: info.available,
       executable: info.executable,

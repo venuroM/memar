@@ -23,7 +23,7 @@ files:
       {
         "name": "{{slug}}",
         "version": "0.1.0",
-        "description": "{{description}}",
+        "description": {{description | json}},
         "type": "module",
         "bin": {
           "{{slug}}": "./src/cli.ts"
@@ -74,7 +74,7 @@ files:
       import { loadConfig } from "./config.ts";
       {{/if}}
 
-      const HELP = `{{title}} — {{description}}
+      const HELP = "{{title}} — " + {{description | json}} + `
 
       Usage:
         {{slug}} [options] [name]

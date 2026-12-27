@@ -1,5 +1,5 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { MemarError, errorMessage } from "./errors.ts";
 import { evaluateCondition, renderContent, renderString, type RenderContext } from "./render.ts";
 import { resolveVariables, type VarInput } from "./variables.ts";
@@ -417,6 +417,19 @@ export function planScaffold(options: PlanScaffoldOptions): ScaffoldPlan {
     });
   }
 
+  // A file cannot also be a parent, including on case-insensitive volumes.
+  const fileNames = new Set(files.map(file => file.path.toLowerCase()));
+  function validateFolder(path: string) {
+    while (path !== ".") {
+      if (fileNames.has(path.toLowerCase())) {
+        throw new MemarError("CONFLICT", `"${path}" is both a file and a directory.`);
+      }
+      path = posix.dirname(path);
+    }
+  }
+  for (const dir of directories) validateFolder(dir.path);
+  for (const file of files) validateFolder(posix.dirname(file.path));
+
   const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0);
 
   const plan: ScaffoldPlan = {
@@ -446,127 +459,90 @@ export interface ApplyPlanOptions {
   force?: boolean;
 }
 
-function isDirectory(path: string): boolean {
+function inspectPath(path: string) {
   try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-function isNonEmptyDirectory(path: string): boolean {
-  try {
-    return readdirSync(path).length > 0;
-  } catch {
-    return false;
-  }
-}
-
-/** Write a plan to disk. Never deletes files; existing files are skipped or overwritten by policy. */
-export function applyPlan(plan: ScaffoldPlan, options: ApplyPlanOptions = {}): ApplyResult {
-  const started = performance.now();
-  const targetDir = resolve(plan.targetDir);
-  const into = Boolean(options.into || options.force);
-  const force = Boolean(options.force);
-
-  let targetExists = false;
-  try {
-    const stats = statSync(targetDir);
-    targetExists = true;
-    if (!stats.isDirectory()) {
-      throw new MemarError("TARGET_NOT_DIRECTORY", `Target exists and is not a folder: ${targetDir}`, {
-        hint: "Choose another project name or location.",
-      });
-    }
+    return lstatSync(path);
   } catch (error) {
-    if (error instanceof MemarError) throw error;
-    targetExists = false;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new MemarError("IO_ERROR", `Cannot inspect ${path}: ${errorMessage(error)}`, { cause: error });
   }
+}
 
-  if (targetExists && !into && isNonEmptyDirectory(targetDir)) {
-    throw new MemarError("TARGET_NOT_EMPTY", `Folder already exists and is not empty: ${targetDir}`, {
-      hint: "Pick another name, or add this architecture to the existing folder (CLI: --into to skip existing files, --force to overwrite conflicts).",
+export type FileAction = "create" | "skip" | "overwrite";
+
+/** Check every path before the first write, including implicit metadata folders. */
+export function inspectPlan(plan: ScaffoldPlan, options: ApplyPlanOptions = {}) {
+  const root = resolve(plan.targetDir);
+  const target = inspectPath(root);
+  if (isFilesystemRoot(root) || target?.isSymbolicLink()) {
+    throw new MemarError("USAGE", `Choose a project directory other than a filesystem root or link: ${root}`);
+  }
+  if (target && !target.isDirectory()) {
+    throw new MemarError("TARGET_NOT_DIRECTORY", `Target exists and is not a folder: ${root}`);
+  }
+  if (target && !options.into && !options.force && readdirSync(root).length) {
+    throw new MemarError("TARGET_NOT_EMPTY", `Folder already exists and is not empty: ${root}`, {
+      hint: "Use --into to keep existing files or --force to overwrite conflicts.",
     });
   }
 
-  try {
-    mkdirSync(targetDir, { recursive: true });
-  } catch (error) {
-    throw new MemarError("IO_ERROR", `Could not create ${targetDir}: ${errorMessage(error)}`, { cause: error });
-  }
-
-  const realTargetDir = realpathSync(targetDir);
-  const assertContained = (dest: string, displayPath: string): void => {
-    const rel = relative(targetDir, dest);
-    if (!rel || isAbsolute(rel) || rel.startsWith("..") || rel.includes(`..${sep}`)) {
-      throw new MemarError("RENDER_ERROR", `Refusing to write outside the project folder: ${displayPath}`);
+  const folders = new Set<string>();
+  function check(path: string, directory: boolean): FileAction {
+    if (normalizeRelativePath(path, "plan") !== path) {
+      throw new MemarError("RENDER_ERROR", `Expected a normalized path: ${path}`);
     }
-    // Walk existing ancestors to ensure no symlink escapes targetDir.
-    let probe = dest;
-    while (probe && probe !== targetDir) {
-      if (existsSync(probe)) {
-        const st = lstatSync(probe);
-        if (st.isSymbolicLink()) {
-          const realProbe = realpathSync(probe);
-          const realRel = relative(realTargetDir, realProbe);
-          if (isAbsolute(realRel) || realRel.startsWith("..") || realRel.includes(`..${sep}`)) {
-            throw new MemarError("RENDER_ERROR", `Refusing to follow symlink outside the project folder: ${displayPath}`);
-          }
-        }
-        break;
+    const parts = path.split("/");
+    let dest = root;
+    for (const [index, part] of parts.entries()) {
+      dest = join(dest, part);
+      const folder = directory || index < parts.length - 1;
+      if (folder && folders.has(dest)) continue;
+      const info = inspectPath(dest);
+      if (info?.isSymbolicLink()) {
+        throw new MemarError("CONFLICT", `Refusing to follow a symbolic link: ${dest}`);
       }
-      const parent = dirname(probe);
-      if (parent === probe) break;
-      probe = parent;
+      if (folder) {
+        if (info && !info.isDirectory()) throw new MemarError("CONFLICT", `Expected a folder: ${dest}`);
+        folders.add(dest);
+      } else if (info) {
+        if (info.isDirectory()) throw new MemarError("CONFLICT", `Cannot write file "${path}": a folder with that name exists.`);
+        if (!info.isFile() || (options.force && info.nlink > 1)) {
+          throw new MemarError("CONFLICT", `Cannot safely replace ${path}.`);
+        }
+        return options.force ? "overwrite" : "skip";
+      }
     }
-  };
-
-  for (const dir of plan.directories) {
-    const dest = resolve(targetDir, ...dir.path.split("/"));
-    assertContained(dest, dir.path);
-    try {
-      mkdirSync(dest, { recursive: true });
-    } catch (error) {
-      throw new MemarError("IO_ERROR", `Could not create folder ${dest}: ${errorMessage(error)}`, { cause: error });
-    }
+    return "create";
   }
+  for (const dir of plan.directories) check(dir.path, true);
+  return plan.files.map(({ path, bytes }) => ({ path, bytes, action: check(path, false) }));
+}
 
+export function applyPlan(plan: ScaffoldPlan, options: ApplyPlanOptions = {}): ApplyResult {
+  const started = performance.now();
+  const targetDir = resolve(plan.targetDir);
+  const actions = inspectPlan(plan, options);
   const created: string[] = [];
   const skipped: string[] = [];
   let bytes = 0;
-
-  for (const file of plan.files) {
-    const dest = resolve(targetDir, ...file.path.split("/"));
-    assertContained(dest, file.path);
-
-    if (existsSync(dest)) {
-      if (isDirectory(dest)) {
-        throw new MemarError("CONFLICT", `Cannot write file "${file.path}": a folder with that name exists.`, {
-          hint: "Remove or rename the conflicting folder, or choose another project location.",
-        });
+  try {
+    mkdirSync(targetDir, { recursive: true });
+    for (const dir of plan.directories) mkdirSync(join(targetDir, dir.path), { recursive: true });
+    for (const [index, file] of plan.files.entries()) {
+      const { action } = actions[index]!;
+      if (action === "skip") {
+        skipped.push(file.path);
+        continue;
       }
-      if (!force) {
-        if (into) {
-          skipped.push(file.path);
-          continue;
-        }
-        throw new MemarError("CONFLICT", `File already exists: ${file.path}`, {
-          hint: "Use --force to overwrite conflicting files or --into to skip them.",
-        });
-      }
-    }
-
-    try {
+      const dest = join(targetDir, file.path);
       mkdirSync(dirname(dest), { recursive: true });
-      writeFileSync(dest, file.content, "utf8");
-      if (file.mode !== undefined && process.platform !== "win32") {
-        chmodSync(dest, file.mode);
-      }
-    } catch (error) {
-      throw new MemarError("IO_ERROR", `Could not write ${file.path}: ${errorMessage(error)}`, { cause: error });
+      writeFileSync(dest, file.content, { flag: action === "overwrite" ? "w" : "wx" });
+      if (file.mode !== undefined && process.platform !== "win32") chmodSync(dest, file.mode);
+      created.push(file.path);
+      bytes += file.bytes;
     }
-    created.push(file.path);
-    bytes += file.bytes;
+  } catch (error) {
+    throw new MemarError("IO_ERROR", `Could not write project: ${errorMessage(error)}`, { cause: error });
   }
 
   return {

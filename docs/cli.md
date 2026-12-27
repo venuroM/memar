@@ -26,11 +26,22 @@ memar uninstall                    Remove installed binary and PATH entry
 - `--set key=value` — override a blueprint variable (repeatable)
 - `--author <name>` — override author for this project
 - `--into` — write into a non-empty folder, keeping existing files
+- `--no-meta` - omit generated AGENTS.md and .memar/manifest.json. Files explicitly defined in the blueprint are kept.
+- `--dry-run` - check the real destination without writing files or recording usage. Supply the blueprint and folder. Combine with `--into` or `--force` to inspect conflicts.
 - `--force` — overwrite conflicting paths without deleting unrelated files
-- `--run-after` / `--no-run-after` — run or skip safe post-scaffold commands
+- `--run-after` / `--no-run-after` — run or skip setup commands from trusted blueprints. Explicit `auto: false` excludes a step. A failed setup returns a nonzero exit status.
 - `--editor[=<id>]` — open the generated project in a detected editor
 - `--agent[=<id>]` — launch a verified coding agent attached in the folder
 - `--json` — emit structured JSON output
+
+### Review a destination
+
+```sh
+memar new rust-cli ./invoice-tool --into --dry-run
+memar new rust-cli ./invoice-tool --force --dry-run --json
+```
+
+Each file reports `create`, `skip` or `overwrite`. The byte total excludes skipped files. Memar checks for blocking folders, files and symbolic links before writing. A later disk error can still interrupt creation. Dry runs cannot launch editors, agents or setup commands. JSON mode also rejects these launch flags.
 
 ## Configuration keys (`~/.memar/config.json`)
 

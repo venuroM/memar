@@ -35,7 +35,10 @@ describe("renderString", () => {
     expect(renderString("{{title | lower}}", ctx)).toBe("hello world");
     expect(renderString("{{title | upper}}", ctx)).toBe("HELLO WORLD");
     expect(renderString("{{name | trim | snake | upper}}", ctx)).toBe("MY_DEMO_APP");
-    expect(FILTER_NAMES.sort()).toEqual(["camel", "kebab", "lower", "pascal", "slug", "snake", "title", "trim", "upper"]);
+    expect([...FILTER_NAMES].sort()).toEqual([
+      "camel", "elixir", "json", "kebab", "line", "lower", "markup", "pascal",
+      "ruby", "slug", "snake", "title", "toml", "trim", "upper",
+    ]);
   });
 
   test("escapes literal braces, passes ${{ }} through, and keeps unknown names untouched", () => {

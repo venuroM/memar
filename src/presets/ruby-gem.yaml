@@ -22,10 +22,10 @@ files:
       Gem::Specification.new do |spec|
         spec.name = "{{slug}}"
         spec.version = {{pascal}}::VERSION
-        spec.authors = ["{{author}}"]
+        spec.authors = [{{author | ruby}}]
 
-        spec.summary = "{{description}}"
-        spec.description = "{{description}}"
+        spec.summary = {{description | ruby}}
+        spec.description = {{description | ruby}}
         spec.homepage = "https://example.com/{{slug}}"
         spec.license = "MIT"
         spec.required_ruby_version = ">= 3.2"

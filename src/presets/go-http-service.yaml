@@ -3,7 +3,7 @@ id: go-http-service
 name: Go HTTP Service
 language: Go
 category: API
-description: A standard-library Go HTTP service using Go 1.22+ method routing, JSON helpers, timeouts, graceful shutdown and httptest-based handler tests.
+description: A standard-library Go HTTP service using Go 1.24+ and method routing, JSON helpers, timeouts, graceful shutdown and httptest-based handler tests.
 tags: [go, http, api, service, standard-library]
 vars:
   - key: description

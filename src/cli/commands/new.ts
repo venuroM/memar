@@ -44,9 +44,10 @@ import {
 import { MemarError, isMemarError } from "../../core/errors.ts";
 import { validateProjectName } from "../../core/naming.ts";
 import { findBlueprint, loadRegistry, type Registry } from "../../core/registry.ts";
-import { classifyCommand, runCommands } from "../../core/runner.ts";
+import { shouldRunSetup, runCommands } from "../../core/runner.ts";
 import {
   applyPlan,
+  inspectPlan,
   isFilesystemRoot,
   planScaffold,
   type PlanAfterStep,
@@ -253,10 +254,6 @@ function printCreated(plan: ScaffoldPlan, created: string[], skipped: string[], 
   }
 }
 
-function printManifestHint(): void {
-  console.log(dim("    AGENTS.md and .memar/manifest.json were added for your coding agent."));
-}
-
 function cancelled(json: boolean): number {
   if (json) console.log(JSON.stringify({ ok: true, cancelled: true }, null, 2));
   else console.log(dim("Cancelled — nothing was written."));
@@ -316,6 +313,8 @@ export async function runNewCommand(argv: string[]): Promise<number> {
     { name: "set", type: "multi", valueName: "key=value" },
     { name: "author", type: "value", valueName: "name" },
     { name: "into", type: "boolean" },
+    { name: "no-meta", type: "boolean" },
+    { name: "dry-run", type: "boolean" },
     { name: "force", type: "boolean" },
     { name: "agent", type: "optional", valueName: "id" },
     { name: "no-agent", type: "boolean" },
@@ -332,7 +331,8 @@ export async function runNewCommand(argv: string[]): Promise<number> {
   }
 
   const json = flagBool(flags, "json");
-  const yes = flagBool(flags, "yes");
+  const dryRun = flagBool(flags, "dry-run");
+  const yes = dryRun || flagBool(flags, "yes");
   const noAgent = flagBool(flags, "no-agent");
   const editorFlag = flags.editor;
   const runAfterFlag = flagBool(flags, "run-after");
@@ -342,6 +342,12 @@ export async function runNewCommand(argv: string[]): Promise<number> {
   const force = flagBool(flags, "force");
   let into = flagBool(flags, "into") || force;
 
+  if (dryRun && (runAfterFlag || agentFlag !== undefined || editorFlag !== undefined)) {
+    throw new MemarError("USAGE", "--dry-run cannot launch commands, agents or editors.");
+  }
+  if (json && (runAfterFlag || editorFlag !== undefined)) {
+    throw new MemarError("USAGE", "--json cannot be combined with --run-after or --editor.");
+  }
   if (runAfterFlag && noRunAfterFlag) {
     throw new MemarError("USAGE", "--run-after and --no-run-after cannot be used together.");
   }
@@ -387,7 +393,7 @@ export async function runNewCommand(argv: string[]): Promise<number> {
 
   try {
     const [blueprintArg, dirArg] = positionals;
-    const detected = detectAgents();
+    const detected = interactive ? detectAgents() : [];
 
     // ---- 1. Blueprint ------------------------------------------------------
     let blueprint: LoadedBlueprint;
@@ -537,8 +543,21 @@ export async function runNewCommand(argv: string[]): Promise<number> {
       name: projectName,
       author,
       overrides: collected,
+      includeMeta: !flagBool(flags, "no-meta"),
       now,
     });
+
+    if (dryRun) {
+      const files = inspectPlan(plan, { into, force });
+      const bytes = files.reduce((sum, f) => sum + (f.action === "skip" ? 0 : f.bytes), 0);
+      if (json) {
+        console.log(JSON.stringify({ ok: true, dryRun, targetDir, files, bytes, after: plan.after }, null, 2));
+      } else {
+        console.log(`Dry run for ${targetDir} (${formatBytes(bytes)} to write)`);
+        for (const f of files) console.log(`  ${f.action.padEnd(10)} ${f.path}`);
+      }
+      return 0;
+    }
 
     if (interactive) {
       printPlanSummary(blueprint, plan, agent);
@@ -593,7 +612,10 @@ export async function runNewCommand(argv: string[]): Promise<number> {
 
     printCreated(plan, result.created, result.skipped, result.bytes, result.durationMs);
     printToolchainStatus(toolchains);
-    printManifestHint();
+    const metadata = plan.files.filter(file => file.kind !== "source" && result.created.includes(file.path));
+    if (metadata.length) {
+      console.log(dim(`    Added ${metadata.map(file => file.path).join(" and ")} for your coding agent.`));
+    }
 
     // ---- 8. Check missing compilers/runtimes -------------------------------
     if (missingTools.length > 0) {
@@ -603,10 +625,7 @@ export async function runNewCommand(argv: string[]): Promise<number> {
     // ---- 9. Optional post-scaffold commands --------------------------------
     const afterSteps: PlanAfterStep[] = plan.afterSteps ?? plan.after.map((command) => ({ command }));
     const setupCommands = afterSteps
-      .filter((step) => {
-        const info = classifyCommand(step.command);
-        return step.auto === true || !info.longRunning;
-      })
+      .filter(shouldRunSetup)
       .map((step) => step.command);
 
     let shouldRunAfter = false;
@@ -623,6 +642,7 @@ export async function runNewCommand(argv: string[]): Promise<number> {
       }
     }
 
+    let setupFailed = false;
     if (shouldRunAfter && setupCommands.length > 0) {
       closePrompts();
       console.log("");
@@ -645,6 +665,7 @@ export async function runNewCommand(argv: string[]): Promise<number> {
       });
       const failedCmd = cmdResults.find((item) => !item.ok);
       if (failedCmd) {
+        setupFailed = true;
         console.log(dim("    You can re-run failed commands inside the project folder."));
       }
     }
@@ -717,7 +738,7 @@ export async function runNewCommand(argv: string[]): Promise<number> {
       );
     }
 
-    return 0;
+    return setupFailed ? 1 : 0;
   } finally {
     closePrompts();
   }

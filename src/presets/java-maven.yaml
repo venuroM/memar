@@ -42,7 +42,7 @@ files:
         <packaging>jar</packaging>
 
         <name>{{title}}</name>
-        <description>{{description}}</description>
+        <description>{{description | markup}}</description>
 
         <properties>
           <maven.compiler.release>{{javaVersion}}</maven.compiler.release>

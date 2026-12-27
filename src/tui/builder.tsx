@@ -1,3 +1,4 @@
+import { shouldRunSetup } from "../core/runner.ts";
 import type { AfterStepDef, LoadedBlueprint } from "../core/template.ts";
 import { deriveBlueprintId, serializeBlueprintDraft } from "../core/yaml-builder.ts";
 import { fit, wrapText } from "./text.ts";
@@ -122,7 +123,7 @@ export function draftFromLoadedBlueprint(bp: LoadedBlueprint): TuiBuilderDraft {
       required: Boolean(v.required),
     })),
     selectedVar: 0,
-    commands: steps.map((s) => ({ run: s.run, auto: s.auto === true })),
+    commands: steps.map((s) => ({ run: s.run, auto: shouldRunSetup({ command: s.run, auto: s.auto }) })),
     selectedCmd: 0,
   };
 }

@@ -49,7 +49,11 @@ export function isLongRunningCommand(command: string): boolean {
   return LONG_RUNNING_PATTERNS.some((pattern) => pattern.test(trimmed));
 }
 
-/** Classify a post-scaffold command so UIs can preselect safe setup commands and warn about missing tools. */
+export function shouldRunSetup(step: { command: string; auto?: boolean }): boolean {
+  return step.auto ?? !isLongRunningCommand(step.command);
+}
+
+/** Classify a post-scaffold command so UIs can preselect short setup commands and warn about missing tools. */
 export function classifyCommand(
   command: string,
   whichFn: (bin: string) => string | null = (bin) => Bun.which(bin) ?? null,
@@ -147,32 +151,12 @@ export async function runSingleCommand(command: string, options: RunCommandOptio
 
   try {
     const { argv, windowsVerbatimArguments } = shellSpawnSpec(trimmed);
-    if (options.inheritStdio) {
-      const child = Bun.spawn(argv, {
-        cwd,
-        stdin: "inherit",
-        stdout: "inherit",
-        stderr: "inherit",
-        windowsVerbatimArguments,
-      });
-      const exitCode = await child.exited;
-      return {
-        command: trimmed,
-        exitCode,
-        ok: exitCode === 0,
-        stdout: "",
-        stderr: "",
-        durationMs: Math.max(0, Math.round(performance.now() - started)),
-      };
+    if (options.signal?.aborted) {
+      return { command: trimmed, exitCode: 130, ok: false, stdout: "", stderr: "Command cancelled.", durationMs: 0 };
     }
-
-    const child = Bun.spawn(argv, {
-      cwd,
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-      windowsVerbatimArguments,
-    });
+    const child = options.inheritStdio
+      ? Bun.spawn(argv, { cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit", windowsVerbatimArguments })
+      : Bun.spawn(argv, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsVerbatimArguments });
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onAbort = () => {
@@ -201,7 +185,7 @@ export async function runSingleCommand(command: string, options: RunCommandOptio
       }, timeoutMs);
     }
 
-    const readStream = async (stream: ReadableStream<Uint8Array> | null, kind: "stdout" | "stderr"): Promise<string> => {
+    const readStream = async (stream: ReadableStream<Uint8Array> | null | undefined, kind: "stdout" | "stderr"): Promise<string> => {
       if (!stream) return "";
       const reader = stream.getReader();
       const decoder = new TextDecoder();
@@ -230,7 +214,7 @@ export async function runSingleCommand(command: string, options: RunCommandOptio
       return {
         command: trimmed,
         exitCode,
-        ok: exitCode === 0 && !timedOut,
+        ok: exitCode === 0 && !timedOut && !options.signal?.aborted,
         stdout,
         stderr: timedOut ? `${stderr}\nCommand timed out after ${Math.round(timeoutMs / 1000)}s.`.trim() : stderr,
         durationMs: Math.max(0, Math.round(performance.now() - started)),
@@ -257,6 +241,7 @@ export async function runCommands(commands: string[], options: RunCommandsOption
   const results: CommandRunResult[] = [];
   const stopOnError = options.stopOnError !== false;
   for (let i = 0; i < commands.length; i++) {
+    if (i > 0 && options.signal?.aborted) break;
     const command = commands[i]!;
     options.onStepStart?.(command, i, commands.length);
     const result = await runSingleCommand(command, options);

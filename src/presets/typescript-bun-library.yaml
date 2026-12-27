@@ -25,10 +25,10 @@ files:
       {
         "name": "{{slug}}",
         "version": "0.1.0",
-        "description": "{{description}}",
+        "description": {{description | json}},
         "type": "module",
         "license": "{{license}}",
-        "author": "{{author}}",
+        "author": {{author | json}},
         "main": "./dist/index.js",
         "module": "./dist/index.js",
         "types": "./dist/index.d.ts",

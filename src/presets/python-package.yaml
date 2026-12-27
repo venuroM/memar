@@ -21,13 +21,13 @@ files:
       [project]
       name = "{{slug}}"
       version = "0.1.0"
-      description = "{{description}}"
+      description = {{description | toml}}
       readme = "README.md"
       requires-python = ">=3.11"
       license = "MIT"
       license-files = ["LICENSE"]
       authors = [
-        { name = "{{author}}" },
+        { name = {{author | toml}} },
       ]
       classifiers = [
         "Development Status :: 3 - Alpha",
@@ -124,7 +124,7 @@ files:
       ## Setup
 
       ```sh
-      python -m venv .venv
+      {{pythonCommand}} -m venv .venv
       source .venv/bin/activate        # Windows: .venv\Scripts\activate
       pip install -e ".[dev]"
       ```
@@ -191,8 +191,8 @@ guide: |
   - Tests live in `tests/` and import the package by its installed name (`from {{snake}} import ...`), never by relative file path.
   - Run `ruff check .`, `ruff format --check .`, `mypy` and `pytest` before committing.
 after:
-  - python -m venv .venv
-  - pip install -e ".[dev]"
-  - pytest
-  - mypy
-  - ruff check .
+  - "{{pythonCommand}} -m venv .venv"
+  - '{{venvPython}} -m pip install -e ".[dev]"'
+  - '{{venvPython}} -m pytest'
+  - '{{venvPython}} -m mypy'
+  - '{{venvPython}} -m ruff check .'

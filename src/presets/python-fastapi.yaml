@@ -22,13 +22,13 @@ files:
       [project]
       name = "{{slug}}"
       version = "0.1.0"
-      description = "{{description}}"
+      description = {{description | toml}}
       readme = "README.md"
       requires-python = ">=3.11"
       license = "MIT"
       license-files = ["LICENSE"]
       authors = [
-        { name = "{{author}}" },
+        { name = {{author | toml}} },
       ]
       dependencies = [
         "fastapi>=0.115.0",
@@ -167,6 +167,8 @@ files:
     content: |
       """Items resource. The store is in-memory; swap it for a database repository."""
 
+      from itertools import count
+
       from fastapi import APIRouter, HTTPException, status
 
       from app.schemas import Item, ItemCreate
@@ -174,7 +176,7 @@ files:
       router = APIRouter(tags=["items"])
 
       _items: dict[int, Item] = {}
-      _next_id = 1
+      _ids = count(1)
 
 
       @router.get("/items")
@@ -186,10 +188,8 @@ files:
       @router.post("/items", status_code=status.HTTP_201_CREATED)
       def create_item(payload: ItemCreate) -> Item:
           """Validate and store a new item."""
-          global _next_id
-          item = Item(id=_next_id, **payload.model_dump())
+          item = Item(id=next(_ids), **payload.model_dump())
           _items[item.id] = item
-          _next_id += 1
           return item
 
 
@@ -273,7 +273,7 @@ files:
       ## Setup
 
       ```sh
-      python -m venv .venv
+      {{pythonCommand}} -m venv .venv
       source .venv/bin/activate        # Windows: .venv\Scripts\activate
       pip install -e ".[dev]"
       ```
@@ -339,7 +339,7 @@ guide: |
   - Use FastAPI dependencies (`Depends`) for shared resources such as database sessions, and override them in tests.
   - The item store is intentionally in-memory. Replace the module-level dict with a repository class injected through a dependency when adding a database.
 after:
-  - python -m venv .venv
-  - pip install -e ".[dev]"
-  - pytest
-  - uvicorn app.main:app --reload
+  - "{{pythonCommand}} -m venv .venv"
+  - '{{venvPython}} -m pip install -e ".[dev]"'
+  - '{{venvPython}} -m pytest'
+  - '{{venvPython}} -m uvicorn app.main:app --reload'

@@ -81,6 +81,8 @@ export const BUILTIN_VAR_KEYS = [
   "year",
   "date",
   "packagePath",
+  "venvPython",
+  "pythonCommand",
 ] as const;
 
 const RESERVED_VAR_KEYS = new Set<string>(BUILTIN_VAR_KEYS);

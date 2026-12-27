@@ -43,6 +43,14 @@ afterEach(() => {
   removeDir(home);
 });
 
+test("saving a blueprint cannot overwrite another ID at the default filename", () => {
+  mkdirSync(templates);
+  const path = join(templates, "example.yaml");
+  writeFileSync(path, customSource("different"));
+  expectMemarError(() => saveCustomBlueprint(customSource("example"), { overwrite: true }), "CONFLICT");
+  expect(readFileSync(path, "utf8")).toBe(customSource("different"));
+});
+
 describe("loadRegistry", () => {
   test("lists the 17 built-in blueprints when no templates folder exists", () => {
     const registry = loadRegistry();

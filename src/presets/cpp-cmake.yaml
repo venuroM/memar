@@ -35,8 +35,8 @@ files:
       add_library(greeter STATIC src/greeter.cpp)
       target_include_directories(greeter PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
       target_compile_options(greeter PRIVATE
-        "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic -Wconversion>"
-        "$<$<CXX_COMPILER_ID:MSVC>:/W4 /permissive->"
+        "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic;-Wconversion>"
+        "$<$<CXX_COMPILER_ID:MSVC>:/W4;/permissive->"
       )
 
       add_executable({{slug}} src/main.cpp)
@@ -233,5 +233,5 @@ guide: |
 after:
   - cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
   - cmake --build build
-  - ctest --test-dir build --output-on-failure
+  - ctest --test-dir build -C Debug --output-on-failure
   - ./build/{{slug}} Ada

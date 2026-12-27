@@ -19,8 +19,8 @@ files:
       name = "{{slug}}"
       version = "0.1.0"
       edition = "2024"
-      description = "{{description}}"
-      authors = ["{{author}}"]
+      description = {{description | toml}}
+      authors = [{{author | toml}}]
       license = "MIT"
       readme = "README.md"
       keywords = ["{{slug}}"]
@@ -41,7 +41,7 @@ files:
     content: |+
       //! # {{title}}
       //!
-      //! {{description}}
+      //! {{description | line}}
       //!
       //! ```
       //! use {{snake}}::greet;

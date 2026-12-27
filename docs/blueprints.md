@@ -42,6 +42,10 @@ Always available in every blueprint:
 | `{{year}}` / `{{date}}` | `2026` / `2026-12-27` |
 | `{{packagePath}}` | slash path from `package` var or `slug` |
 
+Use `{{description | json}}` for a complete quoted JSON string, without surrounding quotes. Use `toml`, `ruby` or `elixir` for their respective string literals, `markup` for HTML/XML text or quoted attributes, and `line` to collapse newlines. Plain placeholders render verbatim. These filters do not quote shell arguments.
+
+Python setup can use `{{pythonCommand}} -m venv .venv` followed by `{{venvPython}} -m pip install .`. The second command explicitly uses the generated environment on Windows and Unix.
+
 Filters (chainable with `|`): `kebab`, `slug`, `snake`, `pascal`, `camel`, `title`, `upper`, `lower`, `trim`.
 
 Escaping:

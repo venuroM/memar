@@ -18,7 +18,7 @@ files:
       {
         "name": "{{slug}}",
         "version": "0.1.0",
-        "description": "{{description}}",
+        "description": {{description | json}},
         "type": "module",
         "private": true,
         "scripts": {

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { isBuiltinBlueprintId, loadBuiltinBlueprints } from "./builtins.ts";
 import { templatesDir } from "./config.ts";
@@ -295,10 +295,16 @@ export function saveCustomBlueprint(
   const preferredExt = format === "json" ? ".json" : ".yaml";
   const matchingExisting = existingFiles.find((file) => extname(file).toLowerCase() === preferredExt);
   const target = matchingExisting ?? join(dir, `${blueprint.id}${preferredExt}`);
+  if (matchingExisting && !lstatSync(target).isFile()) {
+    throw new MemarError("CONFLICT", `Expected a regular blueprint file: ${target}`);
+  }
+  if (!matchingExisting && existsSync(target)) {
+    throw new MemarError("CONFLICT", `A different or unreadable blueprint occupies ${target}.`);
+  }
 
   try {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(target, text.endsWith("\n") ? text : `${text}\n`, "utf8");
+    writeFileSync(target, text.endsWith("\n") ? text : `${text}\n`, { flag: matchingExisting ? "w" : "wx" });
   } catch (error) {
     throw new MemarError("IO_ERROR", `Could not save blueprint to ${target}: ${errorMessage(error)}`, { cause: error });
   }

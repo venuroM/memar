@@ -44,12 +44,17 @@ try {
   Move-Item -Path $TempBin -Destination $BinPath -Force
   Write-Host "  Installed binary to $BinPath"
 
+  if ($env:MEMAR_NO_PATH -eq "1") {
+    Write-Host "  PATH unchanged. Run $BinPath --version"
+    return
+  }
+
   # Add InstallDir to User PATH idempotently.
   $NormalizedTarget = $InstallDir.TrimEnd('\', '/').ToLowerInvariant()
   $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
   $Entries = @()
   if ($UserPath) {
-    $Entries = $UserPath -split ";" | Where-Object { $_.Trim() -ne "" }
+    $Entries = @($UserPath -split ";" | Where-Object { $_.Trim() -ne "" })
   }
   $AlreadyInUserPath = $Entries | Where-Object { $_.Trim().TrimEnd('\', '/').ToLowerInvariant() -eq $NormalizedTarget }
   if (-not $AlreadyInUserPath) {
@@ -61,7 +66,7 @@ try {
   }
 
   # Also expose memar in the current terminal session immediately.
-  $SessionEntries = ($env:Path -split ";") | Where-Object { $_.Trim() -ne "" }
+  $SessionEntries = @(($env:Path -split ";") | Where-Object { $_.Trim() -ne "" })
   $AlreadyInSession = $SessionEntries | Where-Object { $_.Trim().TrimEnd('\', '/').ToLowerInvariant() -eq $NormalizedTarget }
   if (-not $AlreadyInSession) {
     $env:Path = ($SessionEntries + $InstallDir) -join ";"

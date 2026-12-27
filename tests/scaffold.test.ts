@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -6,9 +6,11 @@ import {
   applyPlan,
   createProject,
   isFilesystemRoot,
+  inspectPlan,
   normalizeRelativePath,
   planScaffold,
   type ScaffoldPlan,
+  type PlanFile,
 } from "../src/core/scaffold.ts";
 import { parseBlueprintText, type LoadedBlueprint } from "../src/core/template.ts";
 import { VERSION } from "../src/version.ts";
@@ -491,6 +493,51 @@ files:
 });
 
 describe("applyPlan", () => {
+  test("CLI dry run supports source-only JSON without creating the target or state", () => {
+    const target = join(tmp, "demo");
+    const home = join(tmp, "home");
+    const result = Bun.spawnSync([process.execPath, "src/cli.ts", "new", "rust-cli", target,
+      "--no-meta", "--dry-run", "--json"], { env: { ...process.env, MEMAR_HOME: home } });
+    expect(result.exitCode).toBe(0);
+    const output = JSON.parse(result.stdout.toString());
+    expect(output.dryRun).toBe(true);
+    expect(output.files.map((file: PlanFile) => file.path)).toContain("Cargo.toml");
+    expect(output.files.map((file: PlanFile) => file.path)).not.toContain(".memar/manifest.json");
+    expect(output.files.map((file: PlanFile) => file.path)).not.toContain("AGENTS.md");
+    expect(existsSync(target)).toBe(false);
+    expect(existsSync(home)).toBe(false);
+  });
+
+  test("dry run distinguishes skips and overwrites without creating files", () => {
+    const plan = planApply();
+    mkdirSync(plan.targetDir);
+    writeFileSync(join(plan.targetDir, "README.md"), "keep");
+    expect(inspectPlan(plan, { into: true })[0]?.action).toBe("skip");
+    expect(inspectPlan(plan, { force: true })[0]?.action).toBe("overwrite");
+    expect(inspectPlan(plan, { force: true })[1]?.action).toBe("create");
+    expect(existsSync(join(plan.targetDir, "src"))).toBe(false);
+    expect(readFileSync(join(plan.targetDir, "README.md"), "utf8")).toBe("keep");
+  });
+
+  test("rejects file and directory collisions including generated metadata", () => {
+    for (const path of ["SRC", ".memar", "AGENTS.md/nested"]) {
+      const blueprint = parseBlueprintText(APPLY_YAML.replace("README.md", path), { source: "custom" });
+      expectMemarError(() => planScaffold({ blueprint, targetDir: join(tmp, "demo") }), "CONFLICT");
+    }
+  });
+
+  test.skipIf(process.platform === "win32")("checks nested links before overwriting earlier files", () => {
+    const plan = planApply();
+    const outside = join(tmp, "outside");
+    mkdirSync(outside);
+    mkdirSync(plan.targetDir);
+    writeFileSync(join(outside, "main.txt"), "outside");
+    symlinkSync(outside, join(plan.targetDir, "src"), "dir");
+    expectMemarError(() => applyPlan(plan, { force: true }), "CONFLICT");
+    expect(existsSync(join(plan.targetDir, "README.md"))).toBe(false);
+    expect(readFileSync(join(outside, "main.txt"), "utf8")).toBe("outside");
+  });
+
   test("writes every planned file and never deletes anything", () => {
     const plan = planApply();
     expect(existsSync(plan.targetDir)).toBe(false);
@@ -590,6 +637,7 @@ describe("applyPlan", () => {
     mkdirSync(join(plan.targetDir, "src", "main.txt"), { recursive: true });
     const error = expectMemarError(() => applyPlan(plan, { into: true }), "CONFLICT");
     expect(error.message).toContain("a folder with that name exists");
+    expect(existsSync(join(plan.targetDir, "README.md"))).toBe(false);
     expect(existsSync(join(plan.targetDir, "src", "main.txt"))).toBe(true);
   });
 

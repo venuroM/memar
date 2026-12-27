@@ -9,7 +9,7 @@ import { defaultProjectsDirectory, loadConfig, type MemarConfig } from "../core/
 import { detectEditors, openInEditor, selectEditor } from "../core/editors.ts";
 import { errorMessage } from "../core/errors.ts";
 import { loadRegistry, removeCustomBlueprint, saveCustomBlueprint, type Registry } from "../core/registry.ts";
-import { classifyCommand } from "../core/runner.ts";
+import { shouldRunSetup } from "../core/runner.ts";
 import { applyPlan, type PlanAfterStep } from "../core/scaffold.ts";
 import { getDefaultBlueprintInfo, recordProjectCreated, setDefaultBlueprint } from "../core/state.ts";
 import type { LoadedBlueprint } from "../core/template.ts";
@@ -332,7 +332,7 @@ export function MemarTui(props: MemarTuiProps) {
     if (!project) return [];
     const steps: PlanAfterStep[] = project.plan.afterSteps ?? project.plan.after.map((command) => ({ command }));
     return steps
-      .filter((step) => step.auto === true || !classifyCommand(step.command).longRunning)
+      .filter(shouldRunSetup)
       .map((step) => step.command);
   }, [project]);
   const projectMissingTool = useMemo(() => {
@@ -513,7 +513,7 @@ export function MemarTui(props: MemarTuiProps) {
     }
     const nextSteps: PlanAfterStep[] = created.plan.afterSteps ?? created.plan.after.map((command) => ({ command }));
     const nextSetupCommands = nextSteps
-      .filter((step) => step.auto === true || !classifyCommand(step.command).longRunning)
+      .filter(shouldRunSetup)
       .map((step) => step.command);
     const nextTools = checkBlueprintToolchains(
       {

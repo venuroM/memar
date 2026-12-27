@@ -92,7 +92,7 @@
       .filter(Boolean);
   }
 
-  const RESERVED_KEYS = new Set(["name", "slug", "snake", "pascal", "camel", "title", "author", "year", "date", "packagePath"]);
+  const RESERVED_KEYS = new Set(["name", "slug", "snake", "pascal", "camel", "title", "author", "year", "date", "packagePath", "venvPython", "pythonCommand"]);
 
   function varKeyIssue(v, idx) {
     const key = String(v.key || "").trim();
@@ -157,7 +157,7 @@
           run: a.run.trim(),
           ...(a.label.trim() ? { label: a.label.trim() } : {}),
           ...(a.when.trim() ? { when: a.when.trim() } : {}),
-          ...(a.auto ? { auto: true } : {}),
+          auto: a.auto,
         })),
       ...(draft.guide.trim() ? { guide: draft.guide.trim() } : {}),
     };

@@ -35,7 +35,8 @@ afterEach(() => {
 });
 
 function createCachedBlueprint(id: string, content = "id: demo\n", overrides: Partial<GeneratorCacheEntry> = {}): GeneratorCacheEntry {
-  const filePath = join(tempHome, `${id}.yaml`);
+  mkdirSync(join(tempHome, "templates"), { recursive: true });
+  const filePath = join(tempHome, "templates", `${id}.yaml`);
   writeFileSync(filePath, content, "utf8");
   return {
     id,
@@ -148,6 +149,18 @@ describe("generator cache schema v2", () => {
       staleReason: "corrupted",
       ageDays: 2,
     });
+  });
+
+  test("prune and clear preserve unrelated files named by a damaged index", () => {
+    const path = join(tempHome, "config.json");
+    writeFileSync(path, "{}");
+    const entry = createCachedBlueprint("bun-init-official", "original", { blueprintPath: path });
+    writeCacheIndex({ [entry.id]: entry });
+    expect(pruneGeneratorCache().freedBytes).toBe(0);
+    expect(existsSync(path)).toBe(true);
+    writeCacheIndex({ [entry.id]: entry });
+    expect(clearGeneratorCache(entry.id, { removeFile: true }).freedBytes).toBe(0);
+    expect(existsSync(path)).toBe(true);
   });
 
   test("computes aggregate stats, prunes corrupted entries, and clears cached files", () => {

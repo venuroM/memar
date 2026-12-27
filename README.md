@@ -11,7 +11,7 @@
 
 Pick a blueprint, verify required compilers and runtimes, render an idiomatic folder layout with live preview, run post-scaffold setup commands, and hand the generated `AGENTS.md` context straight to your editor or coding agent.
 
-Memar ships three interfaces over one core engine:
+Memar ships four interfaces over one core engine:
 
 - **CLI** — scriptable and CI-ready (`--yes`, `--set`, `--json`)
 - **Terminal Studio (TUI)** — full-screen OpenTUI workspace with live tree preview, folder picker, and visual blueprint builder
@@ -47,7 +47,7 @@ Memar ships three interfaces over one core engine:
 
 ### Prebuilt binaries (recommended)
 
-Every push builds standalone executables for Linux (`x64`, `arm64`), macOS (`x64`, `arm64`), and Windows (`x64`) via GitHub Actions. Tagged releases (`v*`) publish the binaries, `SHA256SUMS.txt`, and installers that download, verify the checksum, install into `~/.memar/bin`, and add it to `PATH` automatically.
+Pushes to `main`, `master` and `v*` tags build standalone executables for Linux (`x64`, `arm64`), macOS (`x64`, `arm64`), and Windows (`x64`) via GitHub Actions. Tagged releases (`v*`) publish the binaries, `SHA256SUMS.txt`, and installers that download, verify the checksum, install into `~/.memar/bin`, and add it to `PATH` automatically.
 
 **macOS / Linux:**
 
@@ -61,7 +61,13 @@ curl -fsSL https://github.com/venuroM/memar/releases/latest/download/install.sh 
 irm https://github.com/venuroM/memar/releases/latest/download/install.ps1 | iex
 ```
 
-To install a specific release tag, set `MEMAR_VERSION=v1.0.0`.
+To install a specific release tag, set `MEMAR_VERSION=v1.1.0`. Set `MEMAR_NO_PATH=1` to leave your shell profiles and PATH unchanged.
+
+### Publishing and recovering a release
+
+Branch builds provide `memar-release-bundle` in Actions. Push a version tag to publish all five binaries, both installers and checksums. If a runner was unavailable, use **Re-run failed jobs** on the tag run.
+
+To recover from a successful branch build, open **Actions → Release & Binaries → Run workflow** on `main`. Enter the existing `release_tag` matching the version in `package.json` and the numeric `build_run_id` from the successful branch run URL. The workflow checks the repository, workflow, event, branch, status and exact commit before reusing its artifacts. Leave the run ID blank to rebuild from the tag if artifacts expired. Existing assets with matching names are replaced. A branch dispatch without a tag only produces Actions artifacts.
 
 ### Run from source
 
@@ -98,6 +104,18 @@ The Web Studio uses plain HTML, CSS, and ES2020 JavaScript embedded into the com
 
 ## Quick Start
 
+For a first project, try the static website template. Serve it over HTTP to enable JavaScript modules. With Bun installed, run the following commands.
+
+```sh
+memar new web-static ./hello-memar --dry-run
+memar new web-static ./hello-memar -y
+cd hello-memar
+bunx serve .
+```
+
+Use `--no-meta` to omit generated agent metadata. Inspect changes to existing folders with `--into --dry-run` or `--force --dry-run`. Only run setup commands from trusted blueprints. They execute in your shell with your permissions.
+
+
 Launch the interactive selector with no arguments:
 
 ```sh
@@ -124,7 +142,7 @@ memar new python-package ./tools/log-parser -y \
   --set description="Structured log parser" \
   --json
 
-# Scaffold, run safe setup commands, and open in VS Code
+# Scaffold, run trusted setup commands, and open in VS Code
 memar new typescript-bun-cli ./apps/billing --run-after --editor=vscode
 
 # Scaffold and hand off immediately to a detected coding agent
@@ -153,7 +171,7 @@ Inspect the complete rendered folder tree and every generated file (including `A
 ![Memar Web Studio — Step 3: File tree and code preview](docs/screenshots/03-create-preview.png)
 
 ### 4. Created — run commands & open immediately
-Run safe setup commands (dev servers are separated automatically), open the generated project in any detected editor, or launch a verified coding agent.
+Review setup commands before running them (common development servers are detected by name), open the generated project in any detected editor, or launch a verified coding agent.
 
 ![Memar Web Studio — Step 4: Project created modal](docs/screenshots/04-create-done.png)
 
@@ -377,6 +395,8 @@ after:
 
 **Supported variable types:** `string`, `text`, `boolean`, `select` (with optional `description`, `placeholder`, `required`, and `default`).
 
+**Output filters** include `json`, `toml`, `ruby` and `elixir` for quoted string literals, `markup` for HTML/XML text and quoted attributes, and `line` for single-line comments.
+
 **Pipe filters:** `kebab` / `slug`, `snake`, `pascal`, `camel`, `title`, `upper`, `lower`, `trim`. Example: `{{name | trim | snake}}`.
 
 **Escaping:**
@@ -483,7 +503,7 @@ Settings are stored in `~/.memar/config.json`:
 - **Non-destructive scaffolding:** writing into a non-empty folder fails with `TARGET_NOT_EMPTY` unless `--into` or `--force` is passed. Even `--force` only overwrites conflicting files and never deletes unrelated files.
 - **Explicit consent for system changes:** toolchain installers refuse to execute without explicit user confirmation and only invoke official sources.
 - **Strict validation before write:** duplicate YAML keys, unknown variables, invalid identifiers, and Windows reserved device names (`CON`, `PRN`, etc.) fail before anything touches disk.
-- **One core, three clients:** business logic lives strictly in `src/core/`; CLI, TUI, and Web Studio are thin frontends over the same typed modules and `MemarError` codes.
+- **One core, four interfaces:** business logic lives strictly in `src/core/`; CLI, TUI, Web Studio and MCP are thin frontends over the same typed modules and `MemarError` codes.
 
 ---
 

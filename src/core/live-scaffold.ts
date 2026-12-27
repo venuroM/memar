@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { memarHome } from "./config.ts";
+import { basename, extname, join, relative, resolve, sep } from "node:path";
+import { memarHome, templatesDir } from "./config.ts";
 import { MemarError, errorMessage } from "./errors.ts";
 import { kebabCase, pascalCase, snakeCase, titleCase } from "./naming.ts";
 import { saveCustomBlueprint } from "./registry.ts";
@@ -121,11 +121,21 @@ function isSensitiveFile(filename: string): boolean {
   return false;
 }
 
-function isInsideMemarHome(filePath: string): boolean {
-  const root = resolve(memarHome());
-  const target = resolve(filePath);
-  const rel = relative(root, target);
-  return Boolean(rel) && !isAbsolute(rel) && !rel.startsWith("..") && !rel.includes(`..${sep}`);
+// Cache metadata must never grant deletion rights to arbitrary files in MEMAR_HOME.
+function removeCachedFile(entry: GeneratorCacheEntry): number {
+  const spec = findOfficialGenerator(entry.id);
+  if (!spec || spec.id !== entry.id) return 0;
+  const path = resolve(templatesDir(), `${spec.id}.yaml`);
+  if (resolve(entry.blueprintPath) !== path) return 0;
+  try {
+    if (!lstatSync(templatesDir()).isDirectory()) return 0;
+    const info = lstatSync(path);
+    if (!info.isFile()) return 0;
+    rmSync(path);
+    return info.size;
+  } catch {
+    return 0;
+  }
 }
 
 const MAX_SNAPSHOT_FILES = 120;
@@ -706,15 +716,7 @@ export function clearGeneratorCache(id: string, options: { removeFile?: boolean 
   const index = readCacheIndex();
   const entry = index[id];
   if (!entry) return { removed: false, freedBytes: 0 };
-  let freedBytes = 0;
-  if (options.removeFile && isInsideMemarHome(entry.blueprintPath) && existsSync(entry.blueprintPath)) {
-    try {
-      freedBytes = statSync(entry.blueprintPath).size;
-      rmSync(entry.blueprintPath, { force: true });
-    } catch {
-      // still clean index entry
-    }
-  }
+  const freedBytes = options.removeFile ? removeCachedFile(entry) : 0;
   delete index[id];
   writeCacheIndex(index);
   return { removed: true, freedBytes };
@@ -826,14 +828,7 @@ export function pruneGeneratorCache(): { pruned: string[]; freedBytes: number } 
     const isUnknown = !findOfficialGenerator(id);
     const check = evaluateCacheHealth(entry, null, { verifyChecksum: true });
     if (isUnknown || check.health === "corrupted") {
-      if (isInsideMemarHome(entry.blueprintPath) && existsSync(entry.blueprintPath)) {
-        try {
-          freedBytes += statSync(entry.blueprintPath).size;
-          rmSync(entry.blueprintPath, { force: true });
-        } catch {
-          // ignore
-        }
-      }
+      freedBytes += removeCachedFile(entry);
       delete index[id];
       pruned.push(id);
     }

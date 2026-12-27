@@ -2,8 +2,15 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { classifyCommand, isLongRunningCommand, runCommands, runSingleCommand } from "../src/core/runner.ts";
+import { shouldRunSetup, classifyCommand, isLongRunningCommand, runCommands, runSingleCommand } from "../src/core/runner.ts";
 import { removeDir } from "./helpers.ts";
+
+test("setup respects explicit opt-outs and defaults to short commands", () => {
+  expect(shouldRunSetup({ command: "npm install", auto: false })).toBe(false);
+  expect(shouldRunSetup({ command: "npm install" })).toBe(true);
+  expect(shouldRunSetup({ command: "npm run dev" })).toBe(false);
+  expect(shouldRunSetup({ command: "npm run dev", auto: true })).toBe(true);
+});
 
 let workDir: string;
 
@@ -37,6 +44,18 @@ describe("command classification", () => {
 });
 
 describe("runSingleCommand / runCommands", () => {
+  test("pre-cancelled commands never launch, including attached setup steps", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    for (const inheritStdio of [true, false]) {
+      const results = await runCommands(["echo first", "echo second"], {
+        cwd: workDir, signal: controller.signal, inheritStdio, stopOnError: false,
+      });
+      expect(results).toHaveLength(1);
+      expect(results[0]?.exitCode).toBe(130);
+    }
+  });
+
   test("executes a command in the target folder and captures stdout", async () => {
     const res = await runSingleCommand("bun -e \"console.log('hello-memar')\"", { cwd: workDir });
     expect(res.ok).toBe(true);

@@ -3,6 +3,14 @@ import { camelCase, kebabCase, pascalCase, snakeCase, titleCase, validateProject
 import { renderString, type RenderContext, type RenderValue } from "./render.ts";
 import type { Blueprint, VarDef } from "./template.ts";
 
+const JAVA_RESERVED = new Set(
+  `abstract assert boolean break byte case catch char class const continue default
+   do double else enum extends final finally float for goto if implements
+   import instanceof int interface long native new package private protected public return
+   short static strictfp super switch synchronized this throw throws transient try void
+   volatile while true false null _`.split(/\s+/),
+);
+
 export interface BaseContextInput {
   name: string;
   author?: string;
@@ -83,6 +91,8 @@ export function resolveVariables(blueprint: Blueprint, input: ResolveVariablesIn
   }
 
   const context: RenderContext = buildBaseContext(input);
+  context.venvPython = process.platform === "win32" ? ".venv\\Scripts\\python.exe" : ".venv/bin/python";
+  context.pythonCommand = process.platform === "win32" ? "python" : "python3";
   const overrides = input.overrides ?? {};
   const vars: Record<string, string | boolean> = {};
 
@@ -106,6 +116,17 @@ export function resolveVariables(blueprint: Blueprint, input: ResolveVariablesIn
     }
     vars[def.key] = value;
     context[def.key] = value as RenderValue;
+  }
+
+  if (blueprint.id === "java-maven" && typeof vars.package === "string") {
+    if (vars.package.split(".").some(part => !/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(part) || JAVA_RESERVED.has(part))) {
+      throw new MemarError("INVALID_VAR", "Use a Java package such as com.example.demo.", { field: "package" });
+    }
+  }
+  if ((blueprint.id === "go-cli" || blueprint.id === "go-http-service") && typeof vars.module === "string") {
+    if (vars.module.split("/").some(part => !/^[A-Za-z0-9_~-][A-Za-z0-9_.~-]*$/.test(part) || part.endsWith("."))) {
+      throw new MemarError("INVALID_VAR", "Use a Go module path such as example.com/demo.", { field: "module" });
+    }
   }
 
   // `package` is a common user-defined variable (Java and friends). Expose a
