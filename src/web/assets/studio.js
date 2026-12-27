@@ -374,61 +374,60 @@
         ? `<button type="button" class="btn btn-teal btn-sm" data-launch-agent="${esc(agent.id)}">${icon("terminal")}<span>Launch ${esc(agent.name)}</span></button>`
         : `<button type="button" class="btn btn-teal btn-sm" data-open-folder>${icon("folder")}<span>Open folder</span></button>`;
 
-    const secondaryActionsHtml =
-      otherEditors
-        .map((e) => `<button type="button" class="btn btn-outline btn-sm" data-open-editor="${esc(e.id)}" title="Open in ${esc(e.name)}">${esc(e.name)}</button>`)
-        .join("") +
-      (agent && primaryEditor
-        ? `<button type="button" class="btn btn-outline btn-sm" data-launch-agent="${esc(agent.id)}">${icon("terminal")}<span>${esc(agent.name)}</span></button>`
-        : "") +
-      (primaryEditor || agent
-        ? `<button type="button" class="btn btn-ghost btn-sm" data-open-folder>${icon("folder")}<span>Folder</span></button>`
-        : "");
+    const otherOpenLinks = [
+      ...otherEditors.map((e) => `<button type="button" class="res-link" data-open-editor="${esc(e.id)}">${esc(e.name)}</button>`),
+      ...(agent && primaryEditor ? [`<button type="button" class="res-link" data-launch-agent="${esc(agent.id)}">${esc(agent.name)}</button>`] : []),
+    ];
+
+    const filesSummary = skippedCount
+      ? `${result.created.length} created (${skippedCount} kept)`
+      : `${result.created.length} ${result.created.length === 1 ? "file" : "files"}`;
+    const foldersSummary = `${result.directories.length} ${result.directories.length === 1 ? "folder" : "folders"}`;
+    const metaParts = [
+      project.blueprint?.name ? esc(project.blueprint.name) : "",
+      filesSummary,
+      foldersSummary,
+      fmtBytes(result.bytes),
+      `${result.durationMs} ms`,
+    ].filter(Boolean);
 
     const html =
       `<button type="button" class="modal-close" data-close aria-label="Close">${icon("x")}</button>` +
-      `<div class="result-hero">` +
-      `<div class="result-check">${icon("check")}</div>` +
-      `<div class="result-head-copy">` +
-      `<div class="result-eyebrow-row"><span class="eyebrow">Project ready</span>${project.blueprint?.name ? `<span class="pill pill-ghost">${esc(project.blueprint.name)}</span>` : ""}</div>` +
-      `<h2 class="result-title">${esc(project.name)}</h2>` +
-      `<button type="button" class="result-path-btn" data-copy-path title="Copy full path"><span class="mono">${esc(project.displayPath)}</span>${icon("copy")}</button>` +
-      `</div></div>` +
-      `<div class="stat-grid">` +
-      `<div class="stat"><span class="stat-num">${result.created.length}</span><span class="stat-label">${skippedCount ? `Files (${skippedCount} kept)` : "Files created"}</span></div>` +
-      `<div class="stat"><span class="stat-num">${result.directories.length}</span><span class="stat-label">Folders</span></div>` +
-      `<div class="stat"><span class="stat-num">${fmtBytes(result.bytes)}</span><span class="stat-label">Total size</span></div>` +
-      `<div class="stat"><span class="stat-num">${result.durationMs} ms</span><span class="stat-label">Elapsed</span></div>` +
+      `<div class="result-head">` +
+      `<div class="result-title-row"><span class="result-dot" aria-hidden="true">${icon("check")}</span><h2 class="result-title">${esc(project.name)}</h2></div>` +
+      `<div class="result-meta">${metaParts.join(" &middot; ")}</div>` +
+      `<button type="button" class="result-path-btn" data-copy-path title="Copy path" dir="ltr"><span class="mono">${esc(project.displayPath)}</span>${icon("copy")}</button>` +
       `</div>` +
       (missingTools.length
-        ? `<div class="notice is-warn">${icon("alert")}<div class="grow">Missing toolchain${missingTools.length > 1 ? "s" : ""}: <strong>${missingTools.map((t) => esc(t.name)).join(", ")}</strong>. Open <strong>Tools</strong> to install from official sources.</div></div>`
+        ? `<div class="notice is-warn">${icon("alert")}<div class="grow">Missing toolchain${missingTools.length > 1 ? "s" : ""}: <strong>${missingTools.map((t) => esc(t.name)).join(", ")}</strong>. Open <strong>Tools</strong> to install.</div></div>`
         : "") +
       (data.usage?.shouldSuggestDefault
-        ? `<div class="notice is-ok">${icon("sparkle")}<div class="grow">You've built ${data.usage.count} projects with <strong>${esc(project.blueprint.name)}</strong>. Pin it as your default?</div>` +
+        ? `<div class="notice is-ok">${icon("sparkle")}<div class="grow">You've built ${data.usage.count} projects with <strong>${esc(project.blueprint.name)}</strong>. Pin as default?</div>` +
           `<button type="button" class="btn btn-teal btn-sm" data-pin-default="${esc(project.blueprint.id)}">Set default</button></div>`
         : "") +
       (afterSteps.length
-        ? `<div class="result-section"><div class="result-section-head"><span class="field-label">Next steps</span>` +
-          (autoCommands.length ? `<button type="button" class="btn btn-soft btn-sm" data-run-all>${icon("play")}<span>Run setup (${autoCommands.length})</span></button>` : "") +
+        ? `<div class="result-section"><div class="result-section-head"><span class="result-label">Commands</span>` +
+          (autoCommands.length ? `<button type="button" class="res-link is-accent" data-run-all>Run setup (${autoCommands.length})</button>` : "") +
           `</div><div class="after-list">` +
           afterSteps
             .map((s) => {
-              const badge = s.longRunning
-                ? `<span class="pill pill-ghost">dev server</span>`
-                : !s.available
-                  ? `<span class="pill pill-gold">tool missing</span>`
-                  : "";
+              const missingTag = !s.available ? `<span class="after-warn">missing</span>` : "";
               const runBtn = s.longRunning
                 ? ""
-                : `<button type="button" class="after-act" data-run-cmd="${esc(s.command)}" title="Run command">${icon("play")}<span>Run</span></button>`;
-              return `<div class="after-row"><span class="after-prompt" aria-hidden="true">$</span><code title="${esc(s.command)}">${esc(s.command)}</code>${badge}<div class="after-btns"><button type="button" class="after-act is-icon" data-copy-cmd="${esc(s.command)}" title="Copy command">${icon("copy")}</button>${runBtn}</div></div>`;
+                : `<button type="button" class="after-act" data-run-cmd="${esc(s.command)}">Run</button>`;
+              return `<div class="after-row" dir="ltr"><span class="after-prompt" aria-hidden="true">$</span><code title="${esc(s.command)}">${esc(s.command)}</code>${missingTag}<div class="after-btns">${runBtn}<button type="button" class="after-act is-icon" data-copy-cmd="${esc(s.command)}" title="Copy">${icon("copy")}</button></div></div>`;
             })
             .join("") +
           `</div><div id="res-cmd-out" class="cmd-output" hidden></div></div>`
         : "") +
+      `<div class="result-foot">` +
       `<div class="result-actions">` +
-      `<div class="result-open-group">${primaryActionHtml}${secondaryActionsHtml}</div>` +
-      `<button type="button" class="btn btn-soft btn-sm" data-close>${icon("plus")}<span>New project</span></button>` +
+      `<div class="result-open-group">${primaryActionHtml}` +
+      (primaryEditor || agent ? `<button type="button" class="btn btn-outline btn-sm" data-open-folder>${icon("folder")}<span>Folder</span></button>` : "") +
+      `</div>` +
+      `<button type="button" class="btn btn-ghost btn-sm" data-close>New project</button>` +
+      `</div>` +
+      (otherOpenLinks.length ? `<div class="result-alt"><span>Also open in</span>${otherOpenLinks.join(`<span class="result-sep">&middot;</span>`)}</div>` : "") +
       `</div>`;
 
     const overlay = M.openOverlay({
