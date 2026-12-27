@@ -1,0 +1,115 @@
+name: Release & Binaries
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun run scripts/check-presets.ts
+      - run: bun run scripts/smoke-web.ts
+
+  build:
+    needs: verify
+    fail-fast: false
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: bun-linux-x64
+            artifact: memar-linux-x64
+          - os: ubuntu-24.04-arm
+            target: bun-linux-arm64
+            artifact: memar-linux-arm64
+          - os: macos-15-intel
+            target: bun-darwin-x64
+            artifact: memar-darwin-x64
+          - os: macos-latest
+            target: bun-darwin-arm64
+            artifact: memar-darwin-arm64
+          - os: windows-latest
+            target: bun-windows-x64
+            artifact: memar-windows-x64.exe
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Compile standalone binary
+        run: bun run scripts/build.ts --target=${{ matrix.target }} --outfile=dist/${{ matrix.artifact }}
+
+      - name: Smoke-test compiled binary
+        shell: bash
+        run: |
+          ./dist/${{ matrix.artifact }} --version
+          ./dist/${{ matrix.artifact }} list > /dev/null
+          ./dist/${{ matrix.artifact }} docs > /dev/null
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all built binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Copy installer scripts & generate SHA256SUMS.txt
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          sed "s|VenuroM/memar|${REPO}|g" scripts/install.sh > release-assets/install.sh
+          sed "s|VenuroM/memar|${REPO}|g" scripts/install.ps1 > release-assets/install.ps1
+          cd release-assets
+          sha256sum memar-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload combined bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: memar-release-bundle
+          path: release-assets/*
+
+      - name: Publish GitHub Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/memar-*
+            release-assets/install.sh
+            release-assets/install.ps1
+            release-assets/SHA256SUMS.txt

@@ -1,0 +1,8 @@
+node_modules
+dist
+release-assets
+*.log
+*.exe
+.env
+.DS_Store
+Thumbs.db

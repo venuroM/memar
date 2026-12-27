@@ -1,0 +1,205 @@
+version: 1
+id: csharp-dotnet
+name: C# .NET Solution
+language: C#
+runtime: .NET
+category: CLI
+description: A two-project .NET solution — an executable app and an xUnit test project — with nullable reference types, implicit usings and a modern XML solution file.
+tags: [csharp, dotnet, xunit, cli]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a small, nullable-safe .NET console application."
+  - key: framework
+    label: Target framework
+    type: select
+    options:
+      - value: net10.0
+        label: .NET 10 (LTS)
+      - value: net9.0
+        label: .NET 9 (STS)
+      - value: net8.0
+        label: .NET 8 (LTS)
+    default: "net10.0"
+files:
+  - path: "{{slug}}.slnx"
+    summary: XML solution tying the app and test projects together
+    content: |+
+      <Solution>
+        <Project Path="src/{{pascal}}/{{pascal}}.csproj" />
+        <Project Path="tests/{{pascal}}.Tests/{{pascal}}.Tests.csproj" />
+      </Solution>
+  - path: src/{{pascal}}/{{pascal}}.csproj
+    summary: Executable project — nullable enabled, implicit usings, no packages
+    content: |+
+      <Project Sdk="Microsoft.NET.Sdk">
+
+        <PropertyGroup>
+          <OutputType>Exe</OutputType>
+          <TargetFramework>{{framework}}</TargetFramework>
+          <ImplicitUsings>enable</ImplicitUsings>
+          <Nullable>enable</Nullable>
+          <RootNamespace>{{pascal}}</RootNamespace>
+          <AssemblyName>{{slug}}</AssemblyName>
+        </PropertyGroup>
+
+      </Project>
+  - path: src/{{pascal}}/Program.cs
+    summary: Top-level entry point — delegates to Greeter and returns an exit code
+    content: |+
+      using {{pascal}};
+
+      var name = args.Length > 0 ? string.Join(' ', args) : "world";
+      Console.WriteLine(Greeter.Greet(name));
+      return 0;
+  - path: src/{{pascal}}/Greeter.cs
+    summary: Pure greeting logic in its own class — easy to test and reuse
+    content: |+
+      namespace {{pascal}};
+
+      /// <summary>Builds the greeting message for {{title}}.</summary>
+      public static class Greeter
+      {
+          /// <summary>Return a friendly greeting; blank names fall back to "world".</summary>
+          public static string Greet(string? name)
+          {
+              var who = string.IsNullOrWhiteSpace(name) ? "world" : name.Trim();
+              return $"Hello, {who}! From {{title}}.";
+          }
+      }
+  - path: tests/{{pascal}}.Tests/{{pascal}}.Tests.csproj
+    summary: xUnit test project referencing the app project
+    content: |+
+      <Project Sdk="Microsoft.NET.Sdk">
+
+        <PropertyGroup>
+          <TargetFramework>{{framework}}</TargetFramework>
+          <ImplicitUsings>enable</ImplicitUsings>
+          <Nullable>enable</Nullable>
+          <IsPackable>false</IsPackable>
+          <IsTestProject>true</IsTestProject>
+          <RootNamespace>{{pascal}}.Tests</RootNamespace>
+        </PropertyGroup>
+
+        <ItemGroup>
+          <PackageReference Include="coverlet.collector" Version="6.0.2" />
+          <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+          <PackageReference Include="xunit" Version="2.9.2" />
+          <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+        </ItemGroup>
+
+        <ItemGroup>
+          <ProjectReference Include="../../src/{{pascal}}/{{pascal}}.csproj" />
+        </ItemGroup>
+
+        <ItemGroup>
+          <Using Include="Xunit" />
+        </ItemGroup>
+
+      </Project>
+  - path: tests/{{pascal}}.Tests/GreeterTests.cs
+    summary: xUnit facts and theories covering the greeting behaviour
+    content: |+
+      using {{pascal}};
+
+      namespace {{pascal}}.Tests;
+
+      public class GreeterTests
+      {
+          [Fact]
+          public void GreetsByName()
+          {
+              Assert.Equal("Hello, Ada! From {{title}}.", Greeter.Greet("Ada"));
+          }
+
+          [Theory]
+          [InlineData(null)]
+          [InlineData("")]
+          [InlineData("   ")]
+          public void FallsBackToWorldForBlankNames(string? name)
+          {
+              Assert.Equal("Hello, world! From {{title}}.", Greeter.Greet(name));
+          }
+      }
+  - path: .gitignore
+    content: |+
+      bin/
+      obj/
+      .vs/
+      .vscode/
+      *.user
+      *.suo
+      TestResults/
+      coverage/
+      .DS_Store
+  - path: README.md
+    summary: Commands for running, testing and understanding the layout
+    content: |+
+      # {{title}}
+
+      {{description}}
+
+      Targets **{{framework}}**.
+
+      ## Run
+
+      ```sh
+      dotnet run --project src/{{pascal}} -- Ada
+      ```
+
+      ## Test and build
+
+      ```sh
+      dotnet test
+      dotnet build --configuration Release
+      ```
+
+      ## Layout
+
+      ```text
+      {{slug}}.slnx                              solution (app + tests)
+      src/{{pascal}}/{{pascal}}.csproj           executable project
+      src/{{pascal}}/Program.cs                   entry point (top-level statements)
+      src/{{pascal}}/Greeter.cs                   pure greeting logic
+      tests/{{pascal}}.Tests/                     xUnit test project
+      ```
+
+      `Greeter` keeps logic out of top-level statements so the test project can reference it directly.
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |+
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `src/{{pascal}}/Program.cs` uses top-level statements for a minimal entry point. Keep it to wiring arguments, calling logic and returning an exit code.
+  - Put behaviour in focused classes such as `Greeter.cs` inside namespace `{{pascal}}`. Logic classes must not depend on `Console`; take inputs and return values.
+  - The test project `tests/{{pascal}}.Tests` references the app project and uses xUnit. Add a test for every behaviour you add.
+  - Nullable reference types are enabled solution-wide. Annotate parameters and return types honestly instead of using `!` to silence warnings.
+  - Target framework is `{{framework}}` in both project files; keep them in sync when upgrading.
+  - Run `dotnet test` and `dotnet build --configuration Release` with zero warnings before committing.
+after:
+  - dotnet test
+  - dotnet run --project src/{{pascal}} -- Ada

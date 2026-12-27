@@ -1,0 +1,237 @@
+version: 1
+id: cpp-cmake
+name: C++ Project (CMake)
+language: C++
+runtime: CMake
+category: CLI
+description: A modern C++ (C++20 or C++23) CMake project with a namespaced static library, a public header, a small CLI, warning-clean compiler settings and CTest-powered tests.
+tags: [cpp, cmake, cli, library, ctest]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a clean, modern C++ project."
+  - key: cppStandard
+    label: C++ standard
+    type: select
+    options:
+      - value: "20"
+        label: C++20
+      - value: "23"
+        label: C++23
+    default: "20"
+files:
+  - path: CMakeLists.txt
+    summary: Build definition — static library target, executable and CTest
+    content: |+
+      cmake_minimum_required(VERSION 3.20)
+      project({{slug}} VERSION 0.1.0 LANGUAGES CXX)
+
+      set(CMAKE_CXX_STANDARD {{cppStandard}})
+      set(CMAKE_CXX_STANDARD_REQUIRED ON)
+      set(CMAKE_CXX_EXTENSIONS OFF)
+      set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+      add_library(greeter STATIC src/greeter.cpp)
+      target_include_directories(greeter PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+      target_compile_options(greeter PRIVATE
+        "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic -Wconversion>"
+        "$<$<CXX_COMPILER_ID:MSVC>:/W4 /permissive->"
+      )
+
+      add_executable({{slug}} src/main.cpp)
+      target_link_libraries({{slug}} PRIVATE greeter)
+
+      include(CTest)
+      if(BUILD_TESTING)
+        add_executable(greeter_tests tests/greeter_test.cpp)
+        target_link_libraries(greeter_tests PRIVATE greeter)
+        add_test(NAME greeter_tests COMMAND greeter_tests)
+      endif()
+  - path: include/{{snake}}/greeter.hpp
+    summary: Public header — namespaced Greeter class declaration
+    content: |+
+      #pragma once
+
+      #include <string>
+      #include <string_view>
+
+      namespace {{snake}} {
+
+      /// Builds greeting messages for {{title}}.
+      class Greeter {
+      public:
+          /// Return a friendly greeting for `name`; blank names fall back to "world".
+          [[nodiscard]] static std::string greet(std::string_view name);
+      };
+
+      }  // namespace {{snake}}
+  - path: src/greeter.cpp
+    summary: Library implementation — trimming and greeting composition
+    content: |+
+      #include "{{snake}}/greeter.hpp"
+
+      #include <cctype>
+
+      namespace {{snake}} {
+      namespace {
+
+      constexpr std::string_view kFallback = "world";
+
+      std::string_view trim(std::string_view text) {
+          const auto is_space = [](unsigned char ch) { return std::isspace(ch) != 0; };
+          while (!text.empty() && is_space(static_cast<unsigned char>(text.front()))) {
+              text.remove_prefix(1);
+          }
+          while (!text.empty() && is_space(static_cast<unsigned char>(text.back()))) {
+              text.remove_suffix(1);
+          }
+          return text;
+      }
+
+      }  // namespace
+
+      std::string Greeter::greet(std::string_view name) {
+          const std::string_view who = trim(name);
+          const std::string_view display = who.empty() ? kFallback : who;
+          return std::string{"Hello, "} + std::string{display} + "! From {{title}}.";
+      }
+
+      }  // namespace {{snake}}
+  - path: src/main.cpp
+    summary: CLI entry — reads the optional name argument and prints the greeting
+    content: |+
+      #include <iostream>
+      #include <string>
+
+      #include "{{snake}}/greeter.hpp"
+
+      int main(int argc, char** argv) {
+          const std::string name = argc > 1 ? argv[1] : "world";
+          std::cout << {{snake}}::Greeter::greet(name) << '\n';
+          return 0;
+      }
+  - path: tests/greeter_test.cpp
+    summary: Self-contained test executable (no external framework required)
+    content: |+
+      #include <iostream>
+      #include <string>
+
+      #include "{{snake}}/greeter.hpp"
+
+      namespace {
+
+      int failures = 0;
+
+      void expect_eq(const std::string& actual, const std::string& expected, const char* label) {
+          if (actual != expected) {
+              std::cerr << "FAIL " << label << "\n  expected: " << expected << "\n  actual:   " << actual
+                        << '\n';
+              ++failures;
+          }
+      }
+
+      }  // namespace
+
+      int main() {
+          using {{snake}}::Greeter;
+          expect_eq(Greeter::greet("Ada"), "Hello, Ada! From {{title}}.", "greets name");
+          expect_eq(Greeter::greet("   "), "Hello, world! From {{title}}.", "blank falls back");
+          expect_eq(Greeter::greet("  Grace  "), "Hello, Grace! From {{title}}.", "trims whitespace");
+
+          if (failures == 0) {
+              std::cout << "All tests passed.\n";
+          }
+          return failures == 0 ? 0 : 1;
+      }
+  - path: .clang-format
+    summary: Shared formatting rules for editors and clang-format
+    content: |+
+      BasedOnStyle: LLVM
+      IndentWidth: 4
+      ColumnLimit: 100
+      PointerAlignment: Left
+      BreakBeforeBraces: Attach
+  - path: .gitignore
+    content: |+
+      build/
+      cmake-build-*/
+      compile_commands.json
+      *.o
+      *.obj
+      *.a
+      *.exe
+      .cache/
+      .DS_Store
+  - path: README.md
+    summary: Build, test and layout documentation
+    content: |+
+      # {{title}}
+
+      {{description}}
+
+      Targets C++{{cppStandard}} with CMake ≥ 3.20 and has no third-party dependencies.
+
+      ## Build and run
+
+      ```sh
+      cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+      cmake --build build
+      ./build/{{slug}} Ada          # Windows: build/Debug/{{slug}}.exe Ada
+      ```
+
+      ## Tests
+
+      ```sh
+      ctest --test-dir build --output-on-failure
+      ```
+
+      ## Layout
+
+      ```text
+      include/{{snake}}/greeter.hpp  public header (namespace {{snake}})
+      src/greeter.cpp                library implementation
+      src/main.cpp                   command-line front end
+      tests/greeter_test.cpp         test executable run by CTest
+      CMakeLists.txt                 targets, warnings and tests
+      ```
+
+      The `greeter` static library is the reusable part. Link it with `target_link_libraries(your_target PRIVATE greeter)` after `add_subdirectory`.
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |+
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - The library lives in `include/{{snake}}/` (public headers) and `src/*.cpp` (implementation), all inside namespace `{{snake}}`. Never put code in the global namespace or expose implementation details in headers.
+  - `src/main.cpp` is the only file with `main()`. It parses arguments and prints results; domain logic belongs in the library so tests can call it directly.
+  - `src/greeter.cpp` keeps helpers in an anonymous namespace and uses `[[nodiscard]]`, `std::string_view` and `constexpr` where they clarify intent.
+  - Tests are a plain executable in `tests/` with its own `main()` and the lightweight `expect_eq` helper, registered through CTest. Add cases there rather than adding a test framework unless the project outgrows it.
+  - The build uses C++{{cppStandard}} with strict warnings (`-Wall -Wextra -Wpedantic -Wconversion` on GCC/Clang, `/W4 /permissive-` on MSVC). Keep it warning-free and avoid raw `new`/`delete`; prefer RAII and the standard library.
+after:
+  - cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+  - cmake --build build
+  - ctest --test-dir build --output-on-failure
+  - ./build/{{slug}} Ada

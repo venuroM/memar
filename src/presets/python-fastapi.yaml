@@ -1,0 +1,345 @@
+version: 1
+id: python-fastapi
+name: Python FastAPI Service
+language: Python
+runtime: FastAPI
+category: API
+description: A production-shaped FastAPI service with an app factory, typed Pydantic schemas, environment settings, modular routers and TestClient coverage.
+tags: [python, fastapi, api, pydantic, uvicorn]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a typed HTTP service built with FastAPI."
+files:
+  - path: pyproject.toml
+    summary: Dependencies, Hatchling packaging and Ruff/pytest/mypy configuration
+    content: |
+      [build-system]
+      requires = ["hatchling>=1.27"]
+      build-backend = "hatchling.build"
+
+      [project]
+      name = "{{slug}}"
+      version = "0.1.0"
+      description = "{{description}}"
+      readme = "README.md"
+      requires-python = ">=3.11"
+      license = "MIT"
+      license-files = ["LICENSE"]
+      authors = [
+        { name = "{{author}}" },
+      ]
+      dependencies = [
+        "fastapi>=0.115.0",
+        "uvicorn[standard]>=0.30.0",
+        "pydantic-settings>=2.4.0",
+      ]
+
+      [project.optional-dependencies]
+      dev = [
+        "pytest>=8.0",
+        "httpx>=0.27.0",
+        "ruff>=0.6.0",
+        "mypy>=1.11.0",
+      ]
+
+      [tool.hatch.build.targets.wheel]
+      packages = ["app"]
+
+      [tool.pytest.ini_options]
+      testpaths = ["tests"]
+      addopts = "-q"
+
+      [tool.ruff]
+      line-length = 100
+      target-version = "py311"
+
+      [tool.ruff.lint]
+      select = ["E", "F", "I", "UP", "B", "SIM"]
+
+      [tool.mypy]
+      python_version = "3.11"
+      strict = true
+      disallow_untyped_decorators = false
+      files = ["app", "tests"]
+  - path: app/__init__.py
+    content: |
+      """{{title}} application package."""
+  - path: app/main.py
+    summary: App factory plus the ASGI entry point (app.main:app)
+    content: |
+      """Application factory and ASGI entry point."""
+
+      from fastapi import FastAPI
+
+      from app.config import get_settings
+      from app.routes import api_router
+
+
+      def create_app() -> FastAPI:
+          """Build the FastAPI application (used by uvicorn and the tests)."""
+          settings = get_settings()
+          application = FastAPI(title=settings.app_name, version="0.1.0")
+          application.include_router(api_router)
+          return application
+
+
+      app = create_app()
+  - path: app/config.py
+    summary: Cached settings loaded from environment variables / .env
+    content: |
+      """Environment-driven settings (twelve-factor style)."""
+
+      from functools import lru_cache
+
+      from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+      class Settings(BaseSettings):
+          """Values loaded from environment variables or a local .env file."""
+
+          model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+          app_name: str = "{{title}}"
+          environment: str = "development"
+          debug: bool = False
+
+
+      @lru_cache
+      def get_settings() -> Settings:
+          """Return a cached Settings instance."""
+          return Settings()
+  - path: app/schemas.py
+    summary: Pydantic request/response models defining the HTTP contract
+    content: |
+      """Pydantic models that define the HTTP contract."""
+
+      from pydantic import BaseModel, Field
+
+
+      class ItemCreate(BaseModel):
+          """Payload for creating an item."""
+
+          name: str = Field(min_length=1, max_length=100)
+          price: float = Field(gt=0)
+
+
+      class Item(ItemCreate):
+          """Stored item representation."""
+
+          id: int
+  - path: app/routes/__init__.py
+    summary: Central router registration — add new route modules here
+    content: |
+      """HTTP route registration."""
+
+      from fastapi import APIRouter
+
+      from app.routes import health, items
+
+      api_router = APIRouter()
+      api_router.include_router(health.router)
+      api_router.include_router(items.router)
+  - path: app/routes/health.py
+    summary: Liveness probe
+    content: |
+      """Liveness endpoint."""
+
+      from fastapi import APIRouter
+
+      from app.config import get_settings
+
+      router = APIRouter(tags=["system"])
+
+
+      @router.get("/health")
+      def health() -> dict[str, str]:
+          """Report that the service is running."""
+          settings = get_settings()
+          return {
+              "status": "ok",
+              "service": settings.app_name,
+              "environment": settings.environment,
+          }
+  - path: app/routes/items.py
+    summary: Items resource with validation and 404 handling (in-memory store)
+    content: |
+      """Items resource. The store is in-memory; swap it for a database repository."""
+
+      from fastapi import APIRouter, HTTPException, status
+
+      from app.schemas import Item, ItemCreate
+
+      router = APIRouter(tags=["items"])
+
+      _items: dict[int, Item] = {}
+      _next_id = 1
+
+
+      @router.get("/items")
+      def list_items() -> list[Item]:
+          """Return every stored item."""
+          return list(_items.values())
+
+
+      @router.post("/items", status_code=status.HTTP_201_CREATED)
+      def create_item(payload: ItemCreate) -> Item:
+          """Validate and store a new item."""
+          global _next_id
+          item = Item(id=_next_id, **payload.model_dump())
+          _items[item.id] = item
+          _next_id += 1
+          return item
+
+
+      @router.get("/items/{item_id}")
+      def get_item(item_id: int) -> Item:
+          """Fetch one item or raise 404."""
+          item = _items.get(item_id)
+          if item is None:
+              raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+          return item
+  - path: tests/test_health.py
+    content: |
+      from fastapi.testclient import TestClient
+
+      from app.main import create_app
+
+      client = TestClient(create_app())
+
+
+      def test_health() -> None:
+          response = client.get("/health")
+          assert response.status_code == 200
+          assert response.json() == {
+              "status": "ok",
+              "service": "{{title}}",
+              "environment": "development",
+          }
+  - path: tests/test_items.py
+    content: |
+      from fastapi.testclient import TestClient
+
+      from app.main import create_app
+
+      client = TestClient(create_app())
+
+
+      def test_create_and_fetch_item() -> None:
+          created = client.post("/items", json={"name": "Blueprint", "price": 12.5})
+          assert created.status_code == 201
+          item = created.json()
+          assert item["name"] == "Blueprint"
+
+          fetched = client.get(f"/items/{item['id']}")
+          assert fetched.status_code == 200
+          assert fetched.json() == item
+
+
+      def test_rejects_invalid_payload() -> None:
+          response = client.post("/items", json={"name": "", "price": -1})
+          assert response.status_code == 422
+
+
+      def test_missing_item_returns_404() -> None:
+          assert client.get("/items/99999").status_code == 404
+  - path: .env.example
+    summary: Example environment variables — copy to .env for local overrides
+    content: |
+      ENVIRONMENT=development
+      DEBUG=false
+  - path: .gitignore
+    content: |
+      __pycache__/
+      *.py[cod]
+      .venv/
+      .env
+      .pytest_cache/
+      .mypy_cache/
+      .ruff_cache/
+      dist/
+      build/
+      *.egg-info/
+      .coverage
+      .DS_Store
+  - path: README.md
+    summary: Endpoints, configuration and development commands
+    content: |
+      # {{title}}
+
+      {{description}}
+
+      ## Setup
+
+      ```sh
+      python -m venv .venv
+      source .venv/bin/activate        # Windows: .venv\Scripts\activate
+      pip install -e ".[dev]"
+      ```
+
+      ## Run
+
+      ```sh
+      uvicorn app.main:app --reload
+      ```
+
+      Interactive docs: http://127.0.0.1:8000/docs
+
+      ## Endpoints
+
+      | Method | Path | Description |
+      | --- | --- | --- |
+      | GET | `/health` | Liveness check with environment info |
+      | GET | `/items` | List items |
+      | POST | `/items` | Create an item (`name`, `price`) |
+      | GET | `/items/{item_id}` | Fetch one item |
+
+      ## Checks
+
+      ```sh
+      pytest
+      ruff check .
+      mypy
+      ```
+
+      Settings are read from environment variables (or `.env`); see `.env.example`.
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `app/main.py` exposes `create_app()` and the module-level `app` used by uvicorn (`app.main:app`). Tests call `create_app()` too.
+  - Routers live in `app/routes/` and are registered centrally in `app/routes/__init__.py`. Every router owns its own prefix and tags.
+  - Pydantic models in `app/schemas.py` are the HTTP boundary. Never return ORM objects directly; map them to response models.
+  - Configuration is environment-driven via `app/config.py` (`get_settings()` is cached). Add new settings there and document them in `.env.example`; never commit `.env`.
+  - Use FastAPI dependencies (`Depends`) for shared resources such as database sessions, and override them in tests.
+  - The item store is intentionally in-memory. Replace the module-level dict with a repository class injected through a dependency when adding a database.
+after:
+  - python -m venv .venv
+  - pip install -e ".[dev]"
+  - pytest
+  - uvicorn app.main:app --reload

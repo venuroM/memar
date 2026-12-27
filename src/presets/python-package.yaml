@@ -1,0 +1,198 @@
+version: 1
+id: python-package
+name: Python Package (src layout)
+language: Python
+category: Library
+description: A modern, fully typed Python package using the src layout, pyproject.toml with Hatchling, strict mypy, Ruff and pytest.
+tags: [python, library, packaging, uv, hatchling]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a focused, typed Python package."
+files:
+  - path: pyproject.toml
+    summary: Single source of truth — metadata, Hatchling build, Ruff, mypy and pytest config
+    content: |
+      [build-system]
+      requires = ["hatchling>=1.27"]
+      build-backend = "hatchling.build"
+
+      [project]
+      name = "{{slug}}"
+      version = "0.1.0"
+      description = "{{description}}"
+      readme = "README.md"
+      requires-python = ">=3.11"
+      license = "MIT"
+      license-files = ["LICENSE"]
+      authors = [
+        { name = "{{author}}" },
+      ]
+      classifiers = [
+        "Development Status :: 3 - Alpha",
+        "Intended Audience :: Developers",
+        "Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
+        "Typing :: Typed",
+      ]
+      dependencies = []
+
+      [project.optional-dependencies]
+      dev = [
+        "pytest>=8.0",
+        "ruff>=0.6.0",
+        "mypy>=1.11.0",
+      ]
+
+      [tool.hatch.build.targets.wheel]
+      packages = ["src/{{snake}}"]
+
+      [tool.pytest.ini_options]
+      testpaths = ["tests"]
+      addopts = "-q"
+
+      [tool.ruff]
+      line-length = 100
+      target-version = "py311"
+      src = ["src", "tests"]
+
+      [tool.ruff.lint]
+      select = ["E", "F", "I", "UP", "B", "SIM"]
+
+      [tool.mypy]
+      python_version = "3.11"
+      strict = true
+      mypy_path = "src"
+      files = ["src", "tests"]
+  - path: src/{{snake}}/__init__.py
+    summary: Public interface — re-exports the supported API
+    content: |
+      """{{title}} — public package interface."""
+
+      from .greet import greet
+
+      __all__ = ["greet"]
+      __version__ = "0.1.0"
+  - path: src/{{snake}}/greet.py
+    summary: Example domain module — pure, typed and easy to test
+    content: |
+      """Greeting domain logic. Replace this with your package's real functionality."""
+
+
+      def greet(name: str) -> str:
+          """Return a friendly greeting for *name*."""
+          who = name.strip() or "world"
+          return f"Hello, {who}! From {{title}}."
+  - path: src/{{snake}}/py.typed
+    summary: PEP 561 marker so type checkers use the package's inline annotations
+    content: ""
+  - path: tests/test_greet.py
+    summary: Pytest suite importing the package by its public name
+    content: |
+      from {{snake}} import greet
+
+
+      def test_greets_by_name() -> None:
+          assert greet("Ada") == "Hello, Ada! From {{title}}."
+
+
+      def test_falls_back_to_world() -> None:
+          assert greet("   ") == "Hello, world! From {{title}}."
+  - path: .gitignore
+    content: |
+      __pycache__/
+      *.py[cod]
+      .venv/
+      .pytest_cache/
+      .mypy_cache/
+      .ruff_cache/
+      dist/
+      build/
+      *.egg-info/
+      .coverage
+      .DS_Store
+  - path: README.md
+    summary: Install, usage and development workflow
+    content: |
+      # {{title}}
+
+      {{description}}
+
+      ## Setup
+
+      ```sh
+      python -m venv .venv
+      source .venv/bin/activate        # Windows: .venv\Scripts\activate
+      pip install -e ".[dev]"
+      ```
+
+      ## Usage
+
+      ```python
+      from {{snake}} import greet
+
+      print(greet("Ada"))
+      ```
+
+      ## Checks
+
+      ```sh
+      pytest
+      mypy
+      ruff check .
+      ruff format --check .
+      ```
+
+      ## Layout
+
+      ```text
+      src/{{snake}}/        importable package (src layout)
+        __init__.py         public interface (__all__)
+        greet.py            domain module
+        py.typed            PEP 561 typing marker
+      tests/                pytest suite
+      pyproject.toml        metadata + tool configuration
+      ```
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - The importable package lives at `src/{{snake}}/` (src layout). Never import from the repository root; install editable with `pip install -e ".[dev]"` first.
+  - `__init__.py` is the public interface. Re-export the supported names and list them in `__all__`; everything else is internal.
+  - Keep domain modules pure and fully annotated. `mypy` runs in strict mode over `src` and `tests`.
+  - `pyproject.toml` configures packaging, Ruff, mypy and pytest together. Change tool settings there, not in new config files.
+  - Tests live in `tests/` and import the package by its installed name (`from {{snake}} import ...`), never by relative file path.
+  - Run `ruff check .`, `ruff format --check .`, `mypy` and `pytest` before committing.
+after:
+  - python -m venv .venv
+  - pip install -e ".[dev]"
+  - pytest
+  - mypy
+  - ruff check .
