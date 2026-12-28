@@ -116,6 +116,7 @@ ${bold("Examples")}
 
 ${bold("Usage")}
   memar tui [blueprint]
+  memar tui --check  # Verify the native terminal library
 
 ${bold("Keys")}
   ↑/↓ or j/k    Move through blueprints, variables and actions

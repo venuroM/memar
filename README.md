@@ -47,7 +47,28 @@ Memar ships four interfaces over one core engine:
 
 ### Prebuilt binaries (recommended)
 
-Pushes to `main`, `master` and `v*` tags build standalone executables for Linux (`x64`, `arm64`), macOS (`x64`, `arm64`), and Windows (`x64`) via GitHub Actions. Tagged releases (`v*`) publish the binaries, `SHA256SUMS.txt`, and installers that download, verify the checksum, install into `~/.memar/bin`, and add it to `PATH` automatically.
+Download from [GitHub Releases](https://github.com/VenuroM/memar/releases/latest). Memar itself requires no separately installed Bun or Node.js runtime.
+
+| Platform | Native installer | Portable archive |
+| --- | --- | --- |
+| Windows x64 | `memar-windows-x64.msi` | `memar-windows-x64.zip` |
+| Debian/Ubuntu x64 | `memar-linux-x64.deb` | `memar-linux-x64.tar.gz` |
+| Debian/Ubuntu ARM64 | `memar-linux-arm64.deb` | `memar-linux-arm64.tar.gz` |
+| macOS Intel | `memar-darwin-x64.pkg` | `memar-darwin-x64.tar.gz` |
+| macOS Apple Silicon | `memar-darwin-arm64.pkg` | `memar-darwin-arm64.tar.gz` |
+
+- **Windows:** double-click MSI (administrator approval), then open a new terminal. Uninstall using Installed Apps.
+- **Debian/Ubuntu:** run `sudo apt install ./memar-linux-x64.deb` (use arm64 on ARM64). Uninstall with `sudo apt remove memar`.
+- **macOS:** open the matching PKG or run `sudo installer -pkg ./memar-darwin-arm64.pkg -target /`. Uninstall with `sudo /usr/local/share/memar/uninstall.sh`.
+- **Portable:** extract the archive and run the executable, or run `./memar install` (Windows: `.\memar.exe install`) for a user-local installation. Remove that installation with `memar uninstall`.
+
+Install the newer package of the same type to upgrade; don't mix native and per-user installations. Native packages preserve user settings on uninstall. The native assets are unsigned/not notarized until signing credentials are configured: Windows SmartScreen or macOS Gatekeeper may require approval. Verify the published SHA-256 digest before installation. Linux builds target glibc (not musl/Alpine). The DEB packages conservatively require glibc 2.35 for x64 and 2.39 for ARM64, matching the tested runner generations. Windows ARM64 does not have a native package; x64 emulation is not tested. Compatibility on older OS versions is not guaranteed.
+
+**Verify:** open a fresh terminal and run `memar --version`, `memar --help`, and `memar tui --check`.
+
+### User-local installation scripts
+
+Installers download the portable archive, verify its SHA-256, install into `~/.memar/bin`, and update PATH without admin access.
 
 **macOS / Linux:**
 
@@ -61,17 +82,19 @@ curl -fsSL https://github.com/venuroM/memar/releases/latest/download/install.sh 
 irm https://github.com/venuroM/memar/releases/latest/download/install.ps1 | iex
 ```
 
-To install a specific release tag, set `MEMAR_VERSION=v1.1.0`. Set `MEMAR_NO_PATH=1` to leave your shell profiles and PATH unchanged.
+To install a specific release tag, set `MEMAR_VERSION=v1.1.1`. Set `MEMAR_NO_PATH=1` to leave your shell profiles and PATH unchanged.
 
 ### Publishing and recovering a release
 
-Branch builds provide `memar-release-bundle` in Actions. Push a version tag to publish all five binaries, both installers and checksums. If a runner was unavailable, use **Re-run failed jobs** on the tag run.
+Push a version tag matching `package.json` to build and publish. Ordinary branch pushes run CI only, avoiding duplicate native builds. Each target builds on its native runner and tests the archive installer, native installation/upgrade/removal, CLI scaffolding, native OpenTUI load, and compiled Web Studio. Publication uses a draft and verifies the downloaded SHA-256 checksums before making it public.
 
-To recover from a successful branch build, open **Actions → Release & Binaries → Run workflow** on `main`. Enter the existing `release_tag` matching the version in `package.json` and the numeric `build_run_id` from the successful branch run URL. The workflow checks the repository, workflow, event, branch, status and exact commit before reusing its artifacts. Leave the run ID blank to rebuild from the tag if artifacts expired. Existing assets with matching names are replaced. A branch dispatch without a tag only produces Actions artifacts.
+For a test-only package build, manually run **Release & Packages** with an empty tag. For a failed release, re-run failed jobs or dispatch using the existing tag; published releases are not mutated.
+
+The release also contains `package-manager-manifests.zip` with checksum-pinned Homebrew formula, Scoop manifest, and WinGet submission manifest. These are preparation for separate ecosystem publication, not claims that the package is registered. See [distribution guide](packaging/README.md).
 
 ### Run from source
 
-Requires [Bun](https://bun.sh) 1.2 or newer.
+Requires [Bun](https://bun.sh) 1.3.14 or newer (CI uses 1.4.5).
 
 ```sh
 git clone https://github.com/venuroM/memar.git

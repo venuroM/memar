@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   projects:
-    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/generated.yml
     with:
       sha: ${{ github.sha }}

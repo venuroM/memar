@@ -1,5 +1,6 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { randomUUID } from "node:crypto";
 import { basename, delimiter, join, resolve } from "node:path";
 import { binDir, installedBinaryPath } from "./config.ts";
 import { MemarError, errorMessage } from "./errors.ts";
@@ -14,7 +15,8 @@ export function isCompiledBinary(): boolean {
 }
 
 function normalizeDirEntry(value: string): string {
-  return value.trim().replace(/[\\/]+$/, "").toLowerCase();
+  const normalized = value.trim().replace(/[\\/]+$/, "");
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
 function normalizePathText(value: string): string {
@@ -120,11 +122,17 @@ function posixRcFiles(): Array<{ file: string; fish: boolean }> {
   const files: Array<{ file: string; fish: boolean }> = [
     { file: join(home, ".bashrc"), fish: false },
     { file: join(home, ".zshrc"), fish: false },
+    { file: join(home, ".profile"), fish: false },
   ];
-  const profile = join(home, ".profile");
+  for (const name of [".bash_profile", ".bash_login", ".zprofile"]) {
+    const file = join(home, name);
+    if (existsSync(file)) files.push({ file, fish: false });
+  }
   const fishConfigDir = join(home, ".config", "fish");
-  if (existsSync(fishConfigDir)) files.push({ file: join(fishConfigDir, "config.fish"), fish: true });
-  if (existsSync(profile) && !existsSync(join(home, ".bashrc"))) files.push({ file: profile, fish: false });
+  if (existsSync(fishConfigDir) || Bun.which("fish")) {
+    files.push({ file: join(fishConfigDir, "config.fish"), fish: true });
+  }
+
   return files;
 }
 
@@ -144,6 +152,7 @@ function addPosixPath(dir: string): { updated: boolean; alreadyPresent: boolean;
     const block = `${BLOCK_START}\n${posixPathExportLine(dir, fish)}\n${BLOCK_END}\n`;
     const prefix = content.length > 0 && !content.endsWith("\n") ? "\n" : "";
     try {
+      mkdirSync(resolve(file, ".."), { recursive: true });
       writeFileSync(file, `${content}${prefix}${content.length > 0 ? "\n" : ""}${block}`, "utf8");
       files.push(file);
     } catch {
@@ -258,8 +267,15 @@ export function installBinary(options: InstallOptions = {}): InstallResult {
   try {
     mkdirSync(entry, { recursive: true });
     if (normalizeDirEntry(resolve(source)) !== normalizeDirEntry(resolve(destination))) {
-      copyFileSync(source, destination);
-      copied = true;
+      const staged = join(entry, `.memar-${randomUUID()}.tmp`);
+      try {
+        copyFileSync(source, staged);
+        if (process.platform !== "win32") chmodSync(staged, 0o755);
+        renameSync(staged, destination);
+        copied = true;
+      } finally {
+        rmSync(staged, { force: true });
+      }
     }
     if (process.platform !== "win32") chmodSync(destination, 0o755);
   } catch (error) {

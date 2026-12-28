@@ -5,6 +5,7 @@ import { MemarError } from "../../core/errors.ts";
 export async function runTuiCommand(argv: string[]): Promise<number> {
   const { flags, positionals } = parseCommandArgs(argv, [
     { name: "help", alias: "h", type: "boolean" },
+    { name: "check", type: "boolean" },
   ]);
   if (flagBool(flags, "help")) {
     console.log(commandHelp("tui"));
@@ -14,6 +15,13 @@ export async function runTuiCommand(argv: string[]): Promise<number> {
     throw new MemarError("USAGE", `Unexpected argument "${positionals[1]}".`, {
       hint: "Usage: memar tui [blueprint]",
     });
+  }
+  if (flagBool(flags, "check")) {
+    // Exercise the compiled OpenTUI native library even in non-interactive CI.
+    const { resolveRenderLib } = await import("@opentui/core");
+    resolveRenderLib();
+    console.log("OpenTUI native library OK");
+    return 0;
   }
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw new MemarError("USAGE", "`memar tui` needs an interactive terminal.", {
