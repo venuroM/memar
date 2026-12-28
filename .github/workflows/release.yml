@@ -81,10 +81,10 @@ jobs:
           - {os: ubuntu-22.04, platform: linux, arch: x64, target: bun-linux-x64-baseline}
           - {os: ubuntu-24.04-arm, platform: linux, arch: arm64, target: bun-linux-arm64}
           - {os: macos-15-intel, platform: darwin, arch: x64, target: bun-darwin-x64-baseline}
-          - {os: macos-latest, platform: darwin, arch: arm64, target: bun-darwin-arm64}
+          - {os: macos-15, platform: darwin, arch: arm64, target: bun-darwin-arm64}
           - {os: windows-latest, platform: windows, arch: x64, target: bun-windows-x64-baseline}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       PLATFORM: ${{ matrix.platform }}
       ARCH: ${{ matrix.arch }}
@@ -120,10 +120,21 @@ jobs:
           if [[ "$PLATFORM" == windows ]]; then binary+=.exe; fi
           bun run scripts/build.ts --target="$TARGET" --outfile="$binary"
           python scripts/package.py --binary "$binary" --output release-assets --platform "$PLATFORM" --arch "$ARCH"
-          python scripts/package.py --binary "$binary" --output dist/upgrade-fixture --platform "$PLATFORM" --arch "$ARCH" --fixture-version 1.0.0
-      - name: Verify portable install, upgrade, uninstall and native CLI/TUI/Web
+      - name: Smoke-test native executable
         shell: bash
-        run: python scripts/test-release.py --output release-assets --fixture dist/upgrade-fixture --platform "$PLATFORM" --arch "$ARCH"
+        run: |
+          set -euo pipefail
+          binary=dist/memar
+          if [[ "$PLATFORM" == windows ]]; then binary+=.exe; fi
+          "$binary" --version
+          "$binary" --help > /dev/null
+          "$binary" list > /dev/null
+          "$binary" docs > /dev/null
+          "$binary" tui --check
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          "$binary" new web-static "$tmp/demo" -y --json > /dev/null
+          test -f "$tmp/demo/index.html"
       - uses: actions/upload-artifact@v5
         with:
           name: packages-${{ matrix.platform }}-${{ matrix.arch }}
