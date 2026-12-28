@@ -21,7 +21,7 @@ import {
   truncate,
 } from "../ui.ts";
 import { collapseHome, defaultProjectsDirectory, loadConfig } from "../../core/config.ts";
-import { MemarError, errorMessage } from "../../core/errors.ts";
+import { MemarError } from "../../core/errors.ts";
 import { findBlueprint, loadRegistry, type BlueprintIssue } from "../../core/registry.ts";
 import { planScaffold, type PlanFile, type ScaffoldPlan } from "../../core/scaffold.ts";
 import { summarizeBlueprint, type LoadedBlueprint, type TemplateSummary } from "../../core/template.ts";

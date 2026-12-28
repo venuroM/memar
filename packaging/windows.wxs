@@ -3,7 +3,11 @@
   <Package Name="Memar" Manufacturer="Venuro" Version="$(var.Version)" UpgradeCode="{E7F1A852-FF20-4D9C-9CFC-A691F7E718C1}" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer version of Memar is already installed." />
     <MediaTemplate EmbedCab="yes" />
-    <ui:WixUI Id="WixUI_Minimal" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT" Before="ExecuteAction" Sequence="ui"
+                 Condition="NOT Installed"
+                 Value="Thank you for installing Memar.&#13;&#10;Location: [INSTALLFOLDER]&#13;&#10;Open a new terminal and run memar web to get started." />
     <UIRef Id="WixUI_ErrorProgressText" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
     <StandardDirectory Id="ProgramFiles64Folder">

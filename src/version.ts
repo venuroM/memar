@@ -1,2 +1,3 @@
-export const APP_NAME = "memar";
-export const VERSION = "1.1.3";
+import manifest from "../package.json";
+
+export const VERSION = manifest.version;

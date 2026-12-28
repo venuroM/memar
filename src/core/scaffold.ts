@@ -125,7 +125,6 @@ export interface AgentsGuideInput {
   description: string;
   vars: Record<string, string | boolean>;
   files: PlanFile[];
-  directories: PlanDirectory[];
   tree: TreeNode[];
   guide?: string;
   after: string[];
@@ -133,7 +132,7 @@ export interface AgentsGuideInput {
 
 /** Build the AGENTS.md that gives any coding agent the project's architecture brief. */
 export function generateAgentsGuide(input: AgentsGuideInput): string {
-  const { blueprint, name, description, vars, files, directories, tree, after } = input;
+  const { blueprint, name, description, vars, files, tree, after } = input;
   const runtime = blueprint.runtime ? ` · ${blueprint.runtime}` : "";
   const lines: string[] = [];
   lines.push(`# ${name} — Agent Guide`);
@@ -376,7 +375,6 @@ export function planScaffold(options: PlanScaffoldOptions): ScaffoldPlan {
         description,
         vars,
         files,
-        directories,
         tree,
         guide,
         after,

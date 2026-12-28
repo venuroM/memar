@@ -22,7 +22,7 @@ ${bold("Create")}
   ${teal("new")} [blueprint] [folder]     Scaffold a project (interactive in a terminal)
   ${teal("tui")} [blueprint]              Full-screen terminal studio (OpenTUI)
   ${teal("web")} [--port N] [--host H]    Browser studio with folder picker and editor
-  ${teal("mcp")}                          Run dual-era MCP server over stdio (2024–2027)
+  ${teal("mcp")}                          Run MCP server over stdio
   ${teal("docs")} [topic]                 Read built-in Markdown docs in the terminal
 
 ${bold("Explore")}
@@ -348,17 +348,13 @@ Checks the memar version and runtime, data folder, config, custom blueprint issu
 installed binary and PATH visibility, default projects folder, available secure web
 port setting, detected coding agents and common language runtimes on PATH.`,
 
-  mcp: () => `${heading("memar mcp")} — dual-era MCP server over stdio
+  mcp: () => `${heading("memar mcp")} — MCP server over stdio
 
 ${bold("Usage")}
   memar mcp
 
-Starts a zero-dependency Model Context Protocol (MCP) server over newline-delimited
-JSON-RPC 2.0 on stdio. Supports both the stateless 2026-07-28 era (server/discover,
-per-request _meta, resultType) and handshake clients (2025-11-25 through 2024-11-05).
-
-Run ${teal("memar docs mcp")} for client config snippets (Claude Code, Cursor, VS Code,
-Zed, Codex CLI, OpenCode, Gemini CLI, Antigravity).`,
+Reads newline-delimited JSON-RPC requests from stdin and writes responses to stdout.
+Run ${teal("memar docs mcp")} for client configuration and protocol versions.`,
 
   docs: () => `${heading("memar docs")} — built-in documentation reader
 

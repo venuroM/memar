@@ -1,21 +1,21 @@
 # MCP Server Guide
 
-Memar ships a zero-dependency **Model Context Protocol (MCP)** server over `stdio`. Run it with:
+Run Memar as a local MCP server over standard input and output.
 
 ```sh
 memar mcp
 ```
 
-## Compatibility (2024 → 2027)
+The command waits for a client to send newline-delimited JSON-RPC messages. Configure your client to start the process. If you have several copies installed, use the full path to the executable.
 
-Memar implements **dual-era MCP** so it works across both current handshake-based clients and next-generation stateless agents:
+## Protocol versions
 
-- **Stateless modern era (`2026-07-28`)** — supports `server/discover`, per-request `params._meta["io.modelcontextprotocol/protocolVersion"]` validation (returns `-32022` for unsupported versions), `resultType: "complete"`, and direct RPC calls without requiring a session handshake.
-- **Handshake era (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`)** — supports `initialize`, `notifications/initialized`, `notifications/cancelled`, and `ping`.
+- `2026-07-28` clients can call `server/discover` and send the protocol version and client capabilities in each request's `_meta`.
+- Clients using `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05` start with `initialize` and `notifications/initialized`.
 
-All JSON-RPC frames travel cleanly on `stdout`; nothing extraneous is ever printed there.
+To check the connection, list the tools and call `list_blueprints` with `{}`. Try `preview_project` with `{"blueprint":"web-static","name":"demo"}` to inspect a project without creating files.
 
-## Connect your AI agent
+## Client configuration
 
 Replace `memar` with `bun` + `["run", "/path/to/memar/src/cli.ts", "mcp"]` if running from source instead of the installed binary.
 
@@ -103,6 +103,8 @@ args = ["mcp"]
 | `get_cache_status` | Yes | Inspect SHA-256 generator cache v2 health, TTL, and disk stats |
 | `list_docs` | Yes | List built-in documentation topics |
 | `read_doc` | Yes | Read any Markdown guide inside `docs/` |
+
+Set `includeMeta` to `false` in both `preview_project` and `create_project` to omit the generated `AGENTS.md` and `.memar/manifest.json`. Files explicitly included in the blueprint are preserved.
 
 ## Resources, templates, completions & prompts
 

@@ -220,7 +220,7 @@ describe("Web Studio HTTP & API", () => {
     expect(body.error?.code).toBe("NOT_FOUND");
   });
 
-  test("checks toolchains, executes commands, pins default blueprint, and serializes visual drafts", async () => {
+  test("lists installed toolchains and checks blueprint requirements", async () => {
     const toolchains = await getJson("/api/toolchains");
     expect(toolchains.ok).toBe(true);
     expect(Array.isArray(toolchains.toolchains)).toBe(true);
@@ -229,7 +229,9 @@ describe("Web Studio HTTP & API", () => {
     const tcCheck = await getJson("/api/toolchains/check?blueprint=typescript-bun-cli");
     expect(tcCheck.ok).toBe(true);
     expect(tcCheck.toolchains.some((t: { id: string; installed: boolean }) => t.id === "bun" && t.installed)).toBe(true);
+  }, 30_000);
 
+  test("executes commands, pins the default blueprint and serializes visual drafts", async () => {
     const workDir = mkdtempSync(join(tmpdir(), "memar-web-cmd-"));
     try {
       const { data: runCmd } = await postJson("/api/run-commands", {

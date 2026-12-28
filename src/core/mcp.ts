@@ -14,11 +14,6 @@ import { summarizeBlueprint } from "./template.ts";
 import { checkBlueprintToolchains, detectAllToolchains } from "./toolchain.ts";
 import type { VarInput } from "./variables.ts";
 
-/**
- * Dual-era MCP protocol versions supported by Memar:
- * - "2026-07-28": modern stateless era (`server/discover`, per-request `_meta`, `resultType`).
- * - "2025-11-25" .. "2024-11-05": handshake era (`initialize`, `notifications/initialized`).
- */
 export const MCP_SUPPORTED_VERSIONS = [
   "2026-07-28",
   "2025-11-25",
@@ -111,6 +106,7 @@ export const MCP_TOOLS: McpToolDef[] = [
       properties: {
         blueprint: { type: "string", description: "Blueprint id." },
         name: { type: "string", description: "Project name (default: my-app)." },
+        includeMeta: { type: "boolean", description: "Generate AGENTS.md and .memar/manifest.json (default true)." },
         overrides: { type: "object", description: "Optional variable overrides." },
         author: { type: "string", description: "Optional author override." },
       },
@@ -129,6 +125,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         blueprint: { type: "string", description: "Blueprint id." },
         parentDir: { type: "string", description: "Existing parent folder where the project folder will be created." },
         name: { type: "string", description: "Project folder name." },
+        includeMeta: { type: "boolean", description: "Generate AGENTS.md and .memar/manifest.json (default true)." },
         overrides: { type: "object", description: "Optional variable overrides." },
         author: { type: "string", description: "Optional author override." },
         into: { type: "boolean", description: "Allow writing into a non-empty folder, keeping existing files." },
@@ -271,7 +268,16 @@ const MCP_PROMPTS = [
 ];
 
 function withModernMeta(payload: Record<string, unknown>, isModern: boolean): Record<string, unknown> {
-  return isModern ? { resultType: "complete", ...payload } : payload;
+  if (!isModern) return payload;
+  const cacheable = ["tools", "resources", "resourceTemplates", "prompts", "contents"].some(
+    (key) => Object.hasOwn(payload, key),
+  );
+  return {
+    resultType: "complete",
+    _meta: { "io.modelcontextprotocol/serverInfo": SERVER_INFO },
+    ...(cacheable ? { ttlMs: 0, cacheScope: "private" } : {}),
+    ...payload,
+  };
 }
 
 function toolResult(data: unknown, isError = false, isModern = true): Record<string, unknown> {
@@ -334,7 +340,7 @@ function executeTool(name: string, args: Record<string, unknown>, isModern = tru
           ? args.overrides
           : {}) as Record<string, VarInput>;
         const author = typeof args.author === "string" && args.author.trim() ? args.author.trim() : loadConfig().author;
-        const plan = planScaffold({ blueprint: bp, targetDir: resolve(".", name), name, author, overrides });
+        const plan = planScaffold({ blueprint: bp, targetDir: resolve(".", name), name, author, overrides, includeMeta: args.includeMeta !== false });
         return ok({
           blueprint: bp.id,
           name: plan.name,
@@ -356,6 +362,9 @@ function executeTool(name: string, args: Record<string, unknown>, isModern = tru
         if (!existsSync(parentDir) || !statSync(parentDir).isDirectory()) {
           return err({ error: `Parent folder not found: ${parentDir}` });
         }
+        if (name === "." || name === ".." || /[\\/:]/.test(name)) {
+          return err({ error: "Use a single folder name inside parentDir." });
+        }
         const targetDir = join(parentDir, name);
         if (isFilesystemRoot(targetDir)) {
           return err({ error: "Refusing to scaffold directly into a filesystem root." });
@@ -364,7 +373,7 @@ function executeTool(name: string, args: Record<string, unknown>, isModern = tru
           ? args.overrides
           : {}) as Record<string, VarInput>;
         const author = typeof args.author === "string" && args.author.trim() ? args.author.trim() : loadConfig().author;
-        const plan = planScaffold({ blueprint: bp, targetDir, name, author, overrides });
+        const plan = planScaffold({ blueprint: bp, targetDir, name, author, overrides, includeMeta: args.includeMeta !== false });
         const result = applyPlan(plan, { into: args.into === true, force: args.force === true });
         try {
           recordProjectCreated({ blueprintId: bp.id, name: plan.name, targetDir: plan.targetDir });
@@ -464,18 +473,17 @@ function executeTool(name: string, args: Record<string, unknown>, isModern = tru
 
 function negotiateLegacyVersion(requested: string | undefined): string {
   if (!requested) return LEGACY_DEFAULT_VERSION;
-  if ((MCP_SUPPORTED_VERSIONS as readonly string[]).includes(requested)) return requested;
+  if (requested !== MODERN_VERSION && (MCP_SUPPORTED_VERSIONS as readonly string[]).includes(requested)) return requested;
   // Choose the highest version older than or equal to requested when possible, else latest legacy.
   const older = MCP_SUPPORTED_VERSIONS.find((v) => v <= requested && v !== MODERN_VERSION);
   return older ?? LEGACY_DEFAULT_VERSION;
 }
 
-function checkModernMetaVersion(params: Record<string, unknown> | undefined): string | null {
-  const meta = params?._meta;
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
-  const requested = (meta as Record<string, unknown>)["io.modelcontextprotocol/protocolVersion"];
-  if (typeof requested !== "string" || requested.trim() === "") return null;
-  return (MCP_SUPPORTED_VERSIONS as readonly string[]).includes(requested) ? null : requested;
+function requestVersion(params: Record<string, unknown>): string | undefined {
+  const meta = params._meta;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return;
+  const version = (meta as Record<string, unknown>)["io.modelcontextprotocol/protocolVersion"];
+  return typeof version === "string" ? version : undefined;
 }
 
 function capabilitiesObject(): Record<string, unknown> {
@@ -540,29 +548,25 @@ export function handleMcpMessage(msg: JsonRpcRequest, session?: McpSessionContex
   // Notifications carry no `id` and never receive a response.
   if (!hasId) return null;
 
-  if (method === "ping") {
-    return { jsonrpc: "2.0", id, result: {} };
+  const version = requestVersion(params);
+  if (version !== undefined && !(MCP_SUPPORTED_VERSIONS as readonly string[]).includes(version)) {
+    return {
+      jsonrpc: "2.0",
+      id,
+      error: {
+        code: -32022,
+        message: "Unsupported protocol version",
+        data: { supported: [...MCP_SUPPORTED_VERSIONS], requested: version },
+      },
+    };
   }
 
-  if (method === "logging/setLevel") {
-    return { jsonrpc: "2.0", id, result: {} };
+  const isModern = (version ?? session?.negotiatedVersion ?? MODERN_VERSION) === MODERN_VERSION;
+  if (method === "ping" || method === "logging/setLevel") {
+    return { jsonrpc: "2.0", id, result: withModernMeta({}, isModern) };
   }
 
-  // Modern stateless discovery (MCP 2026-07-28+).
   if (method === "server/discover") {
-    const unsupported = checkModernMetaVersion(params);
-    if (unsupported) {
-      return {
-        jsonrpc: "2.0",
-        id,
-        error: {
-          code: -32022,
-          message: "Unsupported protocol version",
-          data: { supported: [...MCP_SUPPORTED_VERSIONS], requested: unsupported },
-        },
-      };
-    }
-    if (session) session.negotiatedVersion = MODERN_VERSION;
     return {
       jsonrpc: "2.0",
       id,
@@ -594,22 +598,6 @@ export function handleMcpMessage(msg: JsonRpcRequest, session?: McpSessionContex
       },
     };
   }
-
-  // Reject unknown protocol version supplied in per-request `_meta` (2026-07-28+).
-  const unsupported = checkModernMetaVersion(params);
-  if (unsupported) {
-    return {
-      jsonrpc: "2.0",
-      id,
-      error: {
-        code: -32022,
-        message: "Unsupported protocol version",
-        data: { supported: [...MCP_SUPPORTED_VERSIONS], requested: unsupported },
-      },
-    };
-  }
-
-  const isModern = !session?.negotiatedVersion || session.negotiatedVersion >= MODERN_VERSION;
 
   switch (method) {
     case "tools/list":
@@ -682,7 +670,7 @@ export function handleMcpMessage(msg: JsonRpcRequest, session?: McpSessionContex
       }
       if (uri.startsWith("memar://docs/")) {
         const doc = findDoc(uri.slice("memar://docs/".length));
-        if (!doc) return { jsonrpc: "2.0", id, error: { code: -32002, message: `Resource not found: ${uri}` } };
+        if (!doc) return { jsonrpc: "2.0", id, error: { code: isModern ? -32602 : -32002, message: `Resource not found: ${uri}` } };
         return {
           jsonrpc: "2.0",
           id,
@@ -698,10 +686,10 @@ export function handleMcpMessage(msg: JsonRpcRequest, session?: McpSessionContex
             result: withModernMeta({ contents: [{ uri, mimeType: "application/yaml", text: bp.raw }] }, isModern),
           };
         } catch {
-          return { jsonrpc: "2.0", id, error: { code: -32002, message: `Resource not found: ${uri}` } };
+          return { jsonrpc: "2.0", id, error: { code: isModern ? -32602 : -32002, message: `Resource not found: ${uri}` } };
         }
       }
-      return { jsonrpc: "2.0", id, error: { code: -32002, message: `Unknown resource URI: ${uri}` } };
+      return { jsonrpc: "2.0", id, error: { code: isModern ? -32602 : -32002, message: `Unknown resource URI: ${uri}` } };
     }
 
     case "prompts/list":

@@ -6,3 +6,6 @@ release-assets
 .env
 .DS_Store
 Thumbs.db
+*.wixpdb
+*.tsbuildinfo
+coverage/

@@ -28,7 +28,7 @@ export const DOCS: DocPage[] = [
   {
     slug: "mcp",
     title: "MCP Server",
-    summary: "Connect Memar to Claude Code, Cursor, VS Code, Zed, Codex, OpenCode & 2026+ stateless agents.",
+    summary: "Configure an MCP client and explore tools, resources and prompts.",
     content: mcpMd,
   },
   {

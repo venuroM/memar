@@ -19,7 +19,7 @@ afterEach(() => {
   if (tempHome) rmSync(tempHome, { recursive: true, force: true });
 });
 
-describe("dual-era MCP server", () => {
+describe("MCP server", () => {
   test("supports modern stateless 2026-07-28 server/discover and rejects unknown _meta version", () => {
     const ok = handleMcpMessage({
       jsonrpc: "2.0",
@@ -45,6 +45,26 @@ describe("dual-era MCP server", () => {
     expect((bad?.error?.data as { requested: string }).requested).toBe("1999-01-01");
   });
 
+  test("uses each request's protocol version and keeps local resources private", () => {
+    const session = { negotiatedVersion: "2025-11-25" };
+    const request = (method: string, version = "2026-07-28", uri = "memar://docs/mcp") =>
+      handleMcpMessage({
+        id: 1, jsonrpc: "2.0", method,
+        params: { uri, _meta: {
+          "io.modelcontextprotocol/protocolVersion": version,
+          "io.modelcontextprotocol/clientCapabilities": {},
+        } },
+      }, session);
+    for (const method of ["tools/list", "resources/list", "resources/templates/list", "prompts/list", "resources/read"]) {
+      expect(request(method)?.result).toMatchObject({ resultType: "complete", ttlMs: 0, cacheScope: "private" });
+    }
+    expect(request("ping")?.result?.resultType).toBe("complete");
+    expect(request("ping", "unknown")?.error?.code).toBe(-32022);
+    expect(request("resources/read", "2026-07-28", "memar://missing")?.error?.code).toBe(-32602);
+    expect(request("resources/read", "2025-11-25", "memar://missing")?.error?.code).toBe(-32002);
+    expect(session.negotiatedVersion).toBe("2025-11-25");
+  });
+
   test("supports legacy initialize handshake and ignores notifications", () => {
     const init = handleMcpMessage({
       jsonrpc: "2.0",
@@ -58,6 +78,35 @@ describe("dual-era MCP server", () => {
     const note = handleMcpMessage({ jsonrpc: "2.0", method: "notifications/initialized" });
     expect(note).toBeNull();
   });
+
+  test("previews and creates a project over stdio without generated metadata", async () => {
+    const args = { blueprint: "web-static", name: "site", includeMeta: false };
+    const messages = [
+      { id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } } },
+      { method: "notifications/initialized" },
+      { id: 2, method: "tools/call", params: { name: "preview_project", arguments: args } },
+      { id: 3, method: "tools/call", params: { name: "create_project", arguments: { ...args, parentDir: tempHome } } },
+    ];
+    const input = messages.map((message) => JSON.stringify({ jsonrpc: "2.0", ...message })).join("\n") + "\n";
+    const proc = Bun.spawn([process.execPath, "run", "src/cli.ts", "mcp"], {
+      stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe", env: { ...process.env, MEMAR_HOME: tempHome },
+    });
+    const [out, stderr, status] = await Promise.all([
+      new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited,
+    ]);
+    expect(status).toBe(0);
+    expect(stderr).toBe("");
+    const replies = out.trim().split(/\r?\n/).map((line) => JSON.parse(line));
+    expect(replies.map((reply) => reply.id)).toEqual([1, 2, 3]);
+    const files = replies[1].result.structuredContent.files.map((file: { path: string }) => file.path);
+    expect(files).toContain("index.html");
+    expect(replies[2].result.structuredContent.created).toEqual(files);
+    expect(existsSync(join(tempHome, "site", "index.html"))).toBe(true);
+    for (const path of ["AGENTS.md", ".memar/manifest.json"]) {
+      expect(files).not.toContain(path);
+      expect(existsSync(join(tempHome, "site", path))).toBe(false);
+    }
+  }, 15000);
 
   test("executes stateless tools without prior initialize", () => {
     const toolsList = handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" });
@@ -156,7 +205,7 @@ describe("dual-era MCP server", () => {
     expect((cacheTool?.result?.structuredContent as { stats: { schemaVersion: number } }).stats.schemaVersion).toBe(2);
 
     const logLevel = handleMcpMessage({ jsonrpc: "2.0", id: 14, method: "logging/setLevel", params: { level: "info" } });
-    expect(logLevel?.result).toEqual({});
+    expect(logLevel?.result?.resultType).toBe("complete");
 
     // Legacy handshake session omits modern-only `resultType`.
     const session = {};

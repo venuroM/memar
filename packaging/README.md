@@ -30,3 +30,9 @@ runner listed in release.yml; support on older operating systems is not asserted
 Native installers own their files and PATH entries. Use the matching package
 manager to remove or upgrade them. The portable user installer is separate
 and keeps settings in MEMAR_HOME (default ~/.memar).
+
+## Publishing a release
+
+Push a version tag matching `package.json` (e.g. `v1.1.4`) to build and publish. Ordinary branch pushes run CI only. Each target builds on its native runner, smoke-tests the compiled executable (`--version`, `--help`, `list`, `docs`, `tui --check`, and project scaffolding), and packages both the native installer and portable archive. Publication uses a draft and verifies all downloaded SHA-256 checksums before marking the release public.
+
+For a test-only package build, manually run **Release & Packages** on `main` with an empty tag. To publish a new version from the default branch, enter the matching tag and select **Create a new tag after tests pass**. This never moves an existing tag. For a failed release, re-run failed jobs or dispatch using the existing tag with creation disabled. Published releases are not mutated.

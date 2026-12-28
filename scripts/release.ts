@@ -21,11 +21,6 @@ type TargetPlatform = "windows" | "linux" | "darwin";
 type TargetArch = "x64" | "arm64";
 
 const ROOT = resolve(import.meta.dir, "..");
-const PKG_VERSION = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string }).version;
-
-if (PKG_VERSION !== VERSION) {
-  throw new Error(`Version mismatch: package.json=${PKG_VERSION}, src/version.ts=${VERSION}`);
-}
 
 const HOST_PLATFORM: Partial<Record<NodeJS.Platform, TargetPlatform>> = {
   win32: "windows",

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Version tag to publish, e.g. v1.1.3 (empty = test packages only)"
+        description: "Version tag to publish, e.g. v1.1.4 (empty = test packages only)"
         type: string
         required: false
       create_tag:
@@ -117,6 +117,35 @@ jobs:
           if [[ "$PLATFORM" == windows ]]; then binary+=.exe; fi
           bun run scripts/build.ts --target="$TARGET" --outfile="$binary"
           bun run scripts/release.ts package --binary "$binary" --output release-assets --platform "$PLATFORM" --arch "$ARCH"
+      - name: Verify MSI dialogs, custom destination and removal
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msi = (Resolve-Path release-assets/memar-windows-x64.msi).Path
+          $dir = Join-Path $env:RUNNER_TEMP 'Memar Test'
+          $exe = Join-Path $dir 'memar.exe'
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $installer.OpenDatabase($msi, 0)
+          $view = $db.OpenView('SELECT `Dialog` FROM `Dialog`')
+          $view.Execute()
+          $dialogs = while ($row = $view.Fetch()) { $row.StringData(1) }
+          foreach ($name in 'WelcomeDlg','InstallDirDlg','ExitDialog') {
+            if ($name -notin $dialogs) { throw "Missing $name" }
+          }
+          $view.Close()
+          $result = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart INSTALLFOLDER=`"$dir`"" -Wait -PassThru
+          if ($result.ExitCode) { throw "Install failed ($($result.ExitCode))" }
+          try {
+            $version = & $exe --version
+            if ($version -ne (Get-Content package.json -Raw | ConvertFrom-Json).version) { throw "Unexpected version $version" }
+            $paths = [Environment]::GetEnvironmentVariable('Path','Machine') -split ';'
+            if ($dir -notin $paths.TrimEnd('\')) { throw 'Install directory missing from PATH' }
+          } finally {
+            $result = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
+            if ($result.ExitCode -or (Test-Path $exe)) { throw 'MSI removal failed' }
+          }
+          $paths = [Environment]::GetEnvironmentVariable('Path','Machine') -split ';'
+          if ($dir -in $paths.TrimEnd('\')) { throw 'PATH entry left after removal' }
       - name: Smoke-test native executable
         shell: bash
         run: |
@@ -191,7 +220,7 @@ jobs:
             [[ "$(jq -r .isDraft release-state.json)" == true ]] || { echo "Release already published; refusing to mutate it"; exit 1; }
             gh release upload "$TAG" release-assets/* --clobber
           else
-            gh release create "$TAG" release-assets/* --verify-tag --draft --generate-notes --notes "Download the MSI (Windows x64), DEB (Linux x64/ARM64), or PKG (macOS Intel/Apple Silicon); portable ZIP and tar.gz packages are also available. Verify SHA256SUMS.txt. Native packages are unsigned; macOS packages are not notarized. See the README for installation and upgrade instructions."
+            gh release create "$TAG" release-assets/* --verify-tag --draft --title "Memar $TAG" --notes "Download the MSI (Windows x64), DEB (Linux x64/ARM64), or PKG (macOS Intel/Apple Silicon); portable ZIP and tar.gz packages are also available. Verify SHA256SUMS.txt. Native packages are unsigned; macOS packages are not notarized. See the README for installation and upgrade instructions."
           fi
           mkdir verified
           gh release download "$TAG" --dir verified
