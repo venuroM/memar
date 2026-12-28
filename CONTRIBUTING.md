@@ -4,7 +4,7 @@ Thank you for helping make **Memar** better! Contributions of all sizes are welc
 
 ## Local setup
 
-Memar requires [Bun](https://bun.sh) (1.2+ recommended).
+Building Memar from source requires [Bun](https://bun.sh) 1.3.14 or newer.
 
 ```sh
 bun install

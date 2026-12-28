@@ -79,13 +79,10 @@ try {
   # Add InstallDir to User PATH idempotently.
   $NormalizedTarget = $InstallDir.TrimEnd('\', '/').ToLowerInvariant()
   $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-  $Entries = @()
-  if ($UserPath) {
-    $Entries = @($UserPath -split ";" | Where-Object { $_.Trim() -ne "" })
-  }
-  $AlreadyInUserPath = $Entries | Where-Object { $_.Trim().TrimEnd('\', '/').ToLowerInvariant() -eq $NormalizedTarget }
+  $AlreadyInUserPath = $UserPath -split ";" | Where-Object { $_.Trim().TrimEnd('\', '/').ToLowerInvariant() -eq $NormalizedTarget }
   if (-not $AlreadyInUserPath) {
-    $NewUserPath = ($Entries + $InstallDir) -join ";"
+    # Preserve unrelated PATH entries, including existing empty fields and spaces.
+    $NewUserPath = if ($UserPath) { "$UserPath;$InstallDir" } else { $InstallDir }
     [Environment]::SetEnvironmentVariable("Path", $NewUserPath, "User")
     Write-Host "  Added $InstallDir to your User PATH."
   } else {
@@ -93,10 +90,9 @@ try {
   }
 
   # Also expose memar in the current terminal session immediately.
-  $SessionEntries = @(($env:Path -split ";") | Where-Object { $_.Trim() -ne "" })
-  $AlreadyInSession = $SessionEntries | Where-Object { $_.Trim().TrimEnd('\', '/').ToLowerInvariant() -eq $NormalizedTarget }
+  $AlreadyInSession = $env:Path -split ";" | Where-Object { $_.Trim().TrimEnd('\', '/').ToLowerInvariant() -eq $NormalizedTarget }
   if (-not $AlreadyInSession) {
-    $env:Path = ($SessionEntries + $InstallDir) -join ";"
+    $env:Path = if ($env:Path) { "$env:Path;$InstallDir" } else { $InstallDir }
   }
 
   Write-Host "  Done. Verify with: memar --version"

@@ -16,7 +16,20 @@ VERSION = json.loads((ROOT / "package.json").read_text())["version"]
 
 
 def run(*args, **kwargs):
-    return subprocess.check_output([str(arg) for arg in args], encoding="utf-8", errors="replace", timeout=180, **kwargs).strip()
+    try:
+        return subprocess.check_output([str(arg) for arg in args], encoding="utf-8", errors="replace", timeout=180, **kwargs).strip()
+    except subprocess.CalledProcessError as error:
+        # --json commands report failures on stdout, which check_output captures.
+        if "--json" in args and error.stdout:
+            print(error.stdout, flush=True)
+        raise
+
+
+def windows_user_path():
+    # JSON preserves leading/trailing whitespace in the original value.
+    return json.loads(run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n"
+        "ConvertTo-Json -Compress -InputObject ([Environment]::GetEnvironmentVariable('Path','User'))"))
 
 
 def smoke(binary, work, env):
@@ -57,15 +70,16 @@ def main():
     p.add_argument("--arch", required=True)
     p.add_argument("--archive-only", action="store_true")
     a = p.parse_args()
+    if not a.archive_only and a.fixture is None:
+        p.error("--fixture is required for native upgrade tests")
     assets = a.output.resolve()
     base = f"memar-{a.platform}-{a.arch}"
     win = a.platform == "windows"
     exe = "memar.exe" if win else "memar"
     archive = assets / (base + (".zip" if win else ".tar.gz"))
     checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
-    (assets / "SHA256SUMS.txt").write_text(f"{checksum}  {archive.name}\n")
     with tempfile.TemporaryDirectory(prefix="memar-test-") as work:
-        env = dict(os.environ, MEMAR_HOME=str(Path(work) / "home"), MEMAR_ASSET_DIR=str(assets))
+        env = dict(os.environ, MEMAR_HOME=str(Path(work) / "home"))
         if win:
             env["PATH"] = os.path.join(env["SYSTEMROOT"], "System32")
             env.pop("PSMODULEPATH", None)
@@ -77,34 +91,35 @@ def main():
         env["MEMAR_NO_PATH"] = "1" if a.archive_only else "0"
         install = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ROOT / "scripts/install.ps1"] if win else ["sh", ROOT / "scripts/install.sh"]
         local = Path(env["MEMAR_HOME"]) / "bin" / exe
-        try:
-            # Refuse a mismatched checksum without changing an existing binary.
-            sums = assets / "SHA256SUMS.txt"
+        before = windows_user_path() if win else None
+        # Corrupt only a test copy of the checksum, never the release manifest.
+        with tempfile.TemporaryDirectory(dir=work) as downloads:
+            env["MEMAR_ASSET_DIR"] = downloads
+            shutil.copyfile(archive, Path(downloads) / archive.name)
+            sums = Path(downloads) / "SHA256SUMS.txt"
             sums.write_text(f"{'0' * 64}  {archive.name}\n")
             bad = subprocess.run([str(x) for x in install], cwd=work, env=env, capture_output=True, timeout=180)
-            assert bad.returncode != 0 and not local.exists(), "Invalid archive was installed"
+            assert bad.returncode != 0 and not local.exists() and b"Checksum mismatch" in bad.stderr, bad.stderr
             sums.write_text(f"{checksum}  {archive.name}\n")
             for _ in range(2):
                 run(*install, cwd=work, env=env)
                 smoke(local, work, env)
-            if not a.archive_only:
-                if win:
-                    path = run("powershell.exe", "-NoProfile", "-Command", "[Environment]::GetEnvironmentVariable('Path','User')")
-                    assert str(local.parent).lower() in path.lower()
-                else:
-                    assert run("sh", "-c", '. "$HOME/.profile"; command -v memar', cwd=work, env=env) == str(local)
+            if win:
+                expected = (before + ";" if before else "") + str(local.parent)
+                assert windows_user_path() == (before if a.archive_only else expected), "Unexpected user PATH after reinstall"
+            elif not a.archive_only:
+                assert run("sh", "-c", '. "$HOME/.profile"; command -v memar', cwd=work, env=env) == str(local)
             # Execute uninstall from an extracted portable binary, avoiding Windows file locking.
             shutil.unpack_archive(str(archive), work)
-            run(Path(work) / exe, "uninstall", cwd=work, env=env)
+            result = json.loads(run(Path(work) / exe, "uninstall", "--json", cwd=work, env=env))
+            assert result["ok"] and result["binaryRemoved"]
+            assert result["pathRemoved"] == (not a.archive_only)
             assert not local.exists()
-            if not a.archive_only:
-                if win:
-                    path = run("powershell.exe", "-NoProfile", "-Command", "[Environment]::GetEnvironmentVariable('Path','User')")
-                    assert str(local.parent).lower() not in path.lower()
-                else:
-                    assert "# >>> memar >>>" not in (Path(work) / ".profile").read_text()
-        finally:
-            (assets / "SHA256SUMS.txt").unlink(missing_ok=True)
+            if win:
+                assert windows_user_path() == before, "Uninstall did not restore the original user PATH"
+            elif not a.archive_only:
+                assert "# >>> memar >>>" not in (Path(work) / ".profile").read_text()
+        env.pop("MEMAR_ASSET_DIR")
         if a.archive_only:
             return
         extension = {"windows": ".msi", "linux": ".deb", "darwin": ".pkg"}[a.platform]

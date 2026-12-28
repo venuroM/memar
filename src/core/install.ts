@@ -26,8 +26,14 @@ function normalizePathText(value: string): string {
 /* ----------------------------- Windows user PATH --------------------------- */
 
 function runPowerShell(script: string, extraEnv: Record<string, string> = {}): { ok: boolean; stdout: string; stderr: string } {
+  // Windows PowerShell otherwise encodes redirected output in the OEM code page.
+  const command = [
+    "$ErrorActionPreference = 'Stop'",
+    "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
+    script,
+  ].join("\n");
   const result = Bun.spawnSync(
-    ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
     {
       env: { ...process.env, ...extraEnv },
       stdout: "pipe",
@@ -53,23 +59,20 @@ function readWindowsUserPath(): string {
 function writeWindowsUserPath(value: string): void {
   const script = [
     "$new = $env:MEMAR_NEW_USER_PATH",
-    "if ($null -eq $new) { $new = '' }",
-    "if ($new -eq '') { [Environment]::SetEnvironmentVariable('Path', $null, 'User') }",
-    "else { [Environment]::SetEnvironmentVariable('Path', $new, 'User') }",
-  ].join("; ");
+    "if ([string]::IsNullOrEmpty($new)) { $new = $null }",
+    "[Environment]::SetEnvironmentVariable('Path', $new, 'User')",
+  ].join("\n");
   const result = runPowerShell(script, { MEMAR_NEW_USER_PATH: value });
   if (!result.ok) {
     throw new MemarError("IO_ERROR", `Could not update the Windows user PATH: ${result.stderr.trim() || "PowerShell failed"}`, {
-      hint: `Add this folder to PATH manually: ${binDir()}`,
+      hint: `Check this folder in your user PATH: ${binDir()}`,
     });
   }
 }
 
 function splitWindowsPath(pathValue: string): string[] {
-  return pathValue
-    .split(";")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== "");
+  // Normalize for comparison only. Other entries must survive a round trip verbatim.
+  return pathValue ? pathValue.split(";") : [];
 }
 
 function windowsPathContains(pathValue: string, dir: string): boolean {
@@ -336,8 +339,10 @@ export function uninstallBinary(): UninstallResult {
     }
   }
 
-  const pathEntryWasPresent = userPathContains(entry);
-  const pathRemoved = pathEntryWasPresent ? removePathEntry(entry) : false;
+  // Don't swallow a failed registry read or read it twice during uninstall.
+  const hadPosixEntry = process.platform !== "win32" && userPathContains(entry);
+  const pathRemoved = removePathEntry(entry);
+  const pathEntryWasPresent = pathRemoved || hadPosixEntry;
 
   const result: UninstallResult = {
     binaryPath: dest,

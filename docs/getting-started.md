@@ -20,7 +20,7 @@ irm https://github.com/VenuroM/memar/releases/latest/download/install.ps1 | iex
 
 Both installers verify SHA-256 checksums, install to `~/.memar/bin`, and add that folder to your `PATH` automatically.
 
-### From source (Bun 1.2+)
+### From source (Bun 1.3.14+)
 
 ```sh
 bun install

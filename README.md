@@ -558,7 +558,7 @@ bun run scripts/check-presets.ts  # plan all 17 built-in blueprints
 bun run scripts/smoke-web.ts      # end-to-end Web Studio HTTP & asset smoke tests
 ```
 
-GitHub Actions runs `.github/workflows/ci.yml` on every push and pull request. `.github/workflows/release.yml` builds native standalone binaries for all 5 platforms on push to `main`/`master` and publishes GitHub Releases (with `install.sh`, `install.ps1`, and `SHA256SUMS.txt`) on `v*` tags. See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines on adding blueprints, plugins, editors, or coding agents.
+GitHub Actions runs CI on pull requests and pushes to `main` or `master`, including a Windows user PATH check. The release workflow builds and tests all five native targets on version tags or manual dispatch. See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines on adding blueprints, plugins, editors, or coding agents.
 
 ## Documentation & MCP Server
 

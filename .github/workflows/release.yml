@@ -99,6 +99,9 @@ jobs:
         shell: pwsh
         run: dotnet tool install --global wix --version 4.0.5
       - run: bun install --frozen-lockfile
+      - name: Check Windows PATH handling before packaging
+        if: runner.os == 'Windows'
+        run: bun test tests/install.test.ts
       - name: Compile and package native executable
         shell: bash
         run: |
