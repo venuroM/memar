@@ -16,13 +16,17 @@ VERSION = json.loads((ROOT / "package.json").read_text())["version"]
 
 
 def run(*args, **kwargs):
-    try:
-        return subprocess.check_output([str(arg) for arg in args], encoding="utf-8", errors="replace", timeout=180, **kwargs).strip()
-    except subprocess.CalledProcessError as error:
-        # --json commands report failures on stdout, which check_output captures.
-        if "--json" in args and error.stdout:
-            print(error.stdout, flush=True)
-        raise
+    print(f"Checking {args[0]} {args[1]}", flush=True)
+    # Wait for the command itself, not for every descendant to close a pipe.
+    with tempfile.TemporaryFile() as output:
+        result = subprocess.run([str(arg) for arg in args], stdin=subprocess.DEVNULL,
+                                stdout=output, timeout=180, **kwargs)
+        output.seek(0)
+        text = output.read().decode("utf-8", errors="replace").strip()
+        if result.returncode and "--json" in args:
+            print(text, flush=True)
+        result.check_returncode()
+        return text
 
 
 def windows_user_path():
@@ -128,7 +132,19 @@ def main():
         if win:
             # CI is elevated; read persisted Machine PATH instead of inheriting stale runner PATH.
             def msi(action, pkg):
-                run("msiexec.exe", action, pkg, "/qn", "/norestart", "/l*v", Path(work) / "msi.log")
+                print(f"Windows Installer {action} {pkg}", flush=True)
+                log = Path(work) / "msi.log"
+                try:
+                    subprocess.run(["msiexec.exe", action, str(pkg), "/qn", "/norestart", "/l*v", str(log)],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=180, check=True)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    if log.exists():
+                        # Show diagnostics without dumping property values or the runner environment.
+                        lines = log.read_bytes().decode("utf-8", errors="replace").replace("\x00", "").splitlines()
+                        for line in [s for s in lines if s.startswith(("Action start", "Action ended", "Error "))][-15:]:
+                            print(line, flush=True)
+                    raise
             for pkg, version in ((older, "1.0.0"), (package, VERSION)):
                 msi("/i", pkg)
                 installed_versions = run("powershell.exe", "-NoProfile", "-Command",

@@ -82,13 +82,13 @@ curl -fsSL https://github.com/venuroM/memar/releases/latest/download/install.sh 
 irm https://github.com/venuroM/memar/releases/latest/download/install.ps1 | iex
 ```
 
-To install a specific release tag, set `MEMAR_VERSION=v1.1.1`. Set `MEMAR_NO_PATH=1` to leave your shell profiles and PATH unchanged.
+To install a specific release tag, set `MEMAR_VERSION=v1.1.2`. Set `MEMAR_NO_PATH=1` to leave your shell profiles and PATH unchanged.
 
 ### Publishing and recovering a release
 
 Push a version tag matching `package.json` to build and publish. Ordinary branch pushes run CI only, avoiding duplicate native builds. Each target builds on its native runner and tests the archive installer, native installation/upgrade/removal, CLI scaffolding, native OpenTUI load, and compiled Web Studio. Publication uses a draft and verifies the downloaded SHA-256 checksums before making it public.
 
-For a test-only package build, manually run **Release & Packages** with an empty tag. For a failed release, re-run failed jobs or dispatch using the existing tag; published releases are not mutated.
+For a test-only package build, manually run **Release & Packages** on `main` with an empty tag. To publish a new version from the default branch, enter the matching tag and select **Create a new tag after tests pass**. This never moves an existing tag. For a failed release, re-run failed jobs or dispatch using the existing tag with creation disabled. Published releases are not mutated.
 
 The release also contains `package-manager-manifests.zip` with checksum-pinned Homebrew formula, Scoop manifest, and WinGet submission manifest. These are preparation for separate ecosystem publication, not claims that the package is registered. See [distribution guide](packaging/README.md).
 

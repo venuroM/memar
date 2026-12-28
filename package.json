@@ -1,6 +1,6 @@
 {
   "name": "memar",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Memar — architecture-first project scaffolding with a CLI, an OpenTUI terminal studio, and a raw web studio.",
   "author": "Mehran Piltan <https://github.com/VenuroM>",
   "homepage": "https://github.com/VenuroM/memar",
