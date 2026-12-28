@@ -71,7 +71,7 @@ fi
 
 tar -xzf "$TMP_DIR/$ASSET" -C "$TMP_DIR" memar
 chmod 755 "$TMP_DIR/memar"
-"$TMP_DIR/memar" --version >/dev/null
+INSTALLED_VERSION="$("$TMP_DIR/memar" --version)"
 mkdir -p "$INSTALL_DIR"
 INSTALL_TMP="$(mktemp "$INSTALL_DIR/.memar.XXXXXX")"
 cp "$TMP_DIR/memar" "$INSTALL_TMP"
@@ -86,4 +86,4 @@ fi
 
 # The executable maintains the same profile markers as memar uninstall.
 "$BIN_PATH" install
-info "Restart your terminal if necessary. Verify with: memar --version"
+printf "\n  Memar v%s installed successfully!\n  Open a new terminal and run: memar\n" "$INSTALLED_VERSION"

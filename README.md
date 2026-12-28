@@ -4,7 +4,7 @@
   <p><strong>Architecture-first project scaffolding powered by Bun and TypeScript.</strong></p>
   <p>
     <a href="https://github.com/venuroM/memar/actions/workflows/ci.yml"><img src="https://github.com/venuroM/memar/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-    <a href="https://github.com/venuroM/memar/releases"><img src="https://img.shields.io/github/v/release/VenuroM/memar?color=19a79b" alt="Release" /></a>
+    <a href="https://github.com/venuroM/memar/releases"><img src="https://img.shields.io/github/v/release/venuroM/memar?color=19a79b" alt="Release" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-e6a83c" alt="MIT License" /></a>
   </p>
 </div>
@@ -47,7 +47,7 @@ Memar ships four interfaces over one core engine:
 
 ### Prebuilt binaries (recommended)
 
-Download from [GitHub Releases](https://github.com/VenuroM/memar/releases/latest). Memar itself requires no separately installed Bun or Node.js runtime.
+Download from [GitHub Releases](https://github.com/venuroM/memar/releases/latest). Memar itself requires no separately installed Bun or Node.js runtime.
 
 | Platform | Native installer | Portable archive |
 | --- | --- | --- |
@@ -82,11 +82,11 @@ curl -fsSL https://github.com/venuroM/memar/releases/latest/download/install.sh 
 irm https://github.com/venuroM/memar/releases/latest/download/install.ps1 | iex
 ```
 
-To install a specific release tag, set `MEMAR_VERSION=v1.1.2`. Set `MEMAR_NO_PATH=1` to leave your shell profiles and PATH unchanged.
+To install a specific release tag, set `MEMAR_VERSION=v1.1.3`. Set `MEMAR_NO_PATH=1` to leave your shell profiles and PATH unchanged.
 
-### Publishing and recovering a release
+### Publishing a release
 
-Push a version tag matching `package.json` to build and publish. Ordinary branch pushes run CI only, avoiding duplicate native builds. Each target builds on its native runner and tests the archive installer, native installation/upgrade/removal, CLI scaffolding, native OpenTUI load, and compiled Web Studio. Publication uses a draft and verifies the downloaded SHA-256 checksums before making it public.
+Push a version tag matching `package.json` (e.g. `v1.1.3`) to build and publish. Ordinary branch pushes run CI only. Each target builds on its native runner, smoke-tests the compiled executable (`--version`, `--help`, `list`, `docs`, `tui --check`, and project scaffolding), and packages both the native installer and portable archive. Publication uses a draft and verifies all downloaded SHA-256 checksums before marking the release public.
 
 For a test-only package build, manually run **Release & Packages** on `main` with an empty tag. To publish a new version from the default branch, enter the matching tag and select **Create a new tag after tests pass**. This never moves an existing tag. For a failed release, re-run failed jobs or dispatch using the existing tag with creation disabled. Published releases are not mutated.
 
@@ -517,6 +517,7 @@ Settings are stored in `~/.memar/config.json`:
 | --- | --- |
 | `MEMAR_HOME` | Override the data directory (default: `~/.memar`) |
 | `MEMAR_AUTHOR` | Override the default author name |
+| `MEMAR_CACHE_TTL_DAYS` | Override official generator cache freshness TTL in days (default: `14`) |
 | `NO_COLOR` | Disable ANSI colors in CLI output |
 
 ---
@@ -543,7 +544,8 @@ src/
 ├─ tui/          OpenTUI (React) terminal studio (lazy-loaded)
 └─ web/          Bun HTTP API + plain HTML/CSS/JS studio (no bundler)
 docs/            Built-in Markdown guides, logo.svg, and screenshots
-scripts/         build.ts, install.sh, install.ps1, check-presets.ts, smoke-web.ts
+packaging/       Windows WiX MSI definition, MIT RTF license, macOS uninstall script
+scripts/         build.ts, package.py, release-assets.py, install.sh, install.ps1, check-presets.ts, smoke-web.ts
 tests/           Unit and integration suite (bun test)
 ```
 

@@ -1,7 +1,11 @@
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Memar" Manufacturer="Venuro" Version="$(var.Version)" UpgradeCode="{E7F1A852-FF20-4D9C-9CFC-A691F7E718C1}" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer version of Memar is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <ui:WixUI Id="WixUI_Minimal" />
+    <UIRef Id="WixUI_ErrorProgressText" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Memar">
         <Component Id="MemarBinary" Guid="*">

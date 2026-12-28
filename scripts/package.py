@@ -49,13 +49,11 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--platform", required=True)
     parser.add_argument("--arch", required=True)
-    parser.add_argument("--archive-only", action="store_true")
-    parser.add_argument("--fixture-version", help="Build an older-version installer for upgrade tests only")
     a = parser.parse_args()
     assert SYSTEMS.get(platform.system()) == a.platform, "Use native runner"
     assert ARCHES.get(platform.machine()) == a.arch, "Runner architecture mismatch"
     verify_binary(a.binary, a.platform, a.arch)
-    version = a.fixture_version or VERSION
+    version = VERSION
     output = a.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     base = f"memar-{a.platform}-{a.arch}"
@@ -76,21 +74,18 @@ def main():
                 if file.is_file():
                     notices.extend([f"\n--- {package}/{file.name} ---\n", file.read_text(encoding="utf-8", errors="replace")])
         (stage / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(notices), encoding="utf-8")
-        if not a.fixture_version:
-            if a.platform == "windows":
-                with zipfile.ZipFile(output / f"{base}.zip", "w", zipfile.ZIP_DEFLATED) as z:
-                    for file in sorted(stage.iterdir()):
-                        z.write(file, file.name)
-            else:
-                with tarfile.open(output / f"{base}.tar.gz", "w:gz") as t:
-                    for file in sorted(stage.iterdir()):
-                        t.add(file, arcname=file.name)
-        if a.archive_only:
-            return
         if a.platform == "windows":
-            run("wix", "build", "-arch", "x64", "-d", f"Version={version}", "-d", f"Payload={stage}",
+            with zipfile.ZipFile(output / f"{base}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+                for file in sorted(stage.iterdir()):
+                    z.write(file, file.name)
+            run("wix", "build", "-ext", "WixToolset.UI.wixext", "-arch", "x64",
+                "-d", f"Version={version}", "-d", f"Payload={stage}",
+                "-d", f"LicenseRtf={ROOT / 'packaging/LICENSE.rtf'}",
                 ROOT / "packaging/windows.wxs", "-o", output / f"{base}.msi")
         else:
+            with tarfile.open(output / f"{base}.tar.gz", "w:gz") as t:
+                for file in sorted(stage.iterdir()):
+                    t.add(file, arcname=file.name)
             pkgroot = Path(temp) / "root"
             prefix = pkgroot / "usr" / ("local" if a.platform == "darwin" else "")
             copy_file(stage / exe, prefix / "bin/memar", 0o755)

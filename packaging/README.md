@@ -24,11 +24,8 @@ The native OpenTUI package carries third-party notices, which are included in
 each package. Review upstream license and redistribution obligations, including
 the LGPL/FFmpeg source information, before distributing.
 
-Linux packages use glibc, not musl. Each target is tested on the runner listed
-in release.yml; support on older operating systems is not asserted.
-Upgrade CI installs a synthetic older package with the same current binary,
-then upgrades to the real package; this validates package-manager mechanics,
-not compatibility with historical binaries.
+Linux packages use glibc, not musl. Each target is built and smoke-tested on the
+runner listed in release.yml; support on older operating systems is not asserted.
 
 Native installers own their files and PATH entries. Use the matching package
 manager to remove or upgrade them. The portable user installer is separate

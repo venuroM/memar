@@ -54,8 +54,9 @@ try {
   $Extracted = Join-Path $TempDir "extracted"
   Expand-Archive -LiteralPath $TempBin -DestinationPath $Extracted
   $Exe = Join-Path $Extracted "memar.exe"
-  & $Exe --version
+  $InstalledVersion = (& $Exe --version | Select-Object -First 1)
   if ($LASTEXITCODE -ne 0) { throw "Downloaded executable failed." }
+  $InstalledVersion = "$InstalledVersion".Trim()
   $Staged = Join-Path $InstallDir (".memar-" + [Guid]::NewGuid().ToString("N") + ".exe")
   try {
     Copy-Item -LiteralPath $Exe -Destination $Staged
@@ -95,7 +96,9 @@ try {
     $env:Path = if ($env:Path) { "$env:Path;$InstallDir" } else { $InstallDir }
   }
 
-  Write-Host "  Done. Verify with: memar --version"
+  Write-Host ""
+  Write-Host "  Memar v$InstalledVersion installed successfully!" -ForegroundColor Green
+  Write-Host "  Run 'memar' in this or any new terminal."
 } finally {
   if (Test-Path $TempDir) {
     Remove-Item -Path $TempDir -Recurse -Force -ErrorAction SilentlyContinue
