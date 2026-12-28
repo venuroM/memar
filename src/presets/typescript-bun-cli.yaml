@@ -1,0 +1,359 @@
+version: 1
+id: typescript-bun-cli
+name: Bun TypeScript CLI
+language: TypeScript
+runtime: Bun
+category: CLI
+description: A single-binary command-line tool built with Bun — typed argument parsing, clean command modules, config support and zero runtime dependencies.
+tags: [typescript, bun, cli, binary]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a fast, friendly command-line tool."
+  - key: config
+    label: Config file support
+    type: boolean
+    default: true
+    help: Adds src/config.ts and reads ~/.config/{{slug}}/config.json for defaults.
+files:
+  - path: package.json
+    summary: Manifest with dev, test, typecheck and single-file compile scripts
+    content: |
+      {
+        "name": "{{slug}}",
+        "version": "0.1.0",
+        "description": {{description | json}},
+        "type": "module",
+        "bin": {
+          "{{slug}}": "./src/cli.ts"
+        },
+        "scripts": {
+          "dev": "bun run src/cli.ts",
+          "start": "bun run src/cli.ts",
+          "test": "bun test",
+          "typecheck": "tsc --noEmit",
+          "build": "bun build ./src/cli.ts --compile --minify --outfile dist/{{slug}}"
+        },
+        "devDependencies": {
+          "@types/bun": "^1.3.0",
+          "typescript": "^5.9.0"
+        }
+      }
+  - path: tsconfig.json
+    content: |
+      {
+        "compilerOptions": {
+          "target": "ESNext",
+          "module": "ESNext",
+          "moduleResolution": "bundler",
+          "lib": ["ESNext"],
+          "types": ["bun"],
+          "strict": true,
+          "noUncheckedIndexedAccess": true,
+          "verbatimModuleSyntax": true,
+          "allowImportingTsExtensions": true,
+          "noEmit": true,
+          "skipLibCheck": true
+        },
+        "include": ["src", "tests"]
+      }
+  - path: .gitignore
+    content: |
+      node_modules/
+      dist/
+      *.log
+      .DS_Store
+  - path: src/cli.ts
+    summary: Executable entry point — help, exit codes and wiring only
+    content: |
+      #!/usr/bin/env bun
+      import { parseArgs } from "./args.ts";
+      import { greet } from "./commands/greet.ts";
+      {{#if config}}
+      import { loadConfig } from "./config.ts";
+      {{/if}}
+
+      const HELP = "{{title}} — " + {{description | json}} + `
+
+      Usage:
+        {{slug}} [options] [name]
+
+      Options:
+        -n, --name <name>   Name to greet
+        -u, --uppercase     Print the greeting in uppercase
+            --json          Print machine-readable JSON
+        -v, --version       Print the version
+        -h, --help          Show this help
+      `;
+
+      export async function main(argv: string[] = Bun.argv.slice(2)): Promise<number> {
+        let args;
+        try {
+          args = parseArgs(argv);
+        } catch (error) {
+          console.error(`error: ${error instanceof Error ? error.message : String(error)}\n`);
+          console.error(HELP);
+          return 2;
+        }
+
+        if (args.flags.help) {
+          console.log(HELP);
+          return 0;
+        }
+        if (args.flags.version) {
+          console.log("0.1.0");
+          return 0;
+        }
+
+        let fallbackName = "world";
+        {{#if config}}
+        const config = await loadConfig();
+        fallbackName = config.defaultName;
+        {{/if}}
+
+        const name = String(args.flags.name ?? args.positionals[0] ?? fallbackName);
+        const message = greet(name, { uppercase: args.flags.uppercase === true });
+
+        if (args.flags.json) console.log(JSON.stringify({ message, name }));
+        else console.log(message);
+        return 0;
+      }
+
+      if (import.meta.main) {
+        process.exit(await main());
+      }
+  - path: src/args.ts
+    summary: Dependency-free argument parser with short/long flags and clear errors
+    content: |
+      export interface ParsedArgs {
+        positionals: string[];
+        flags: Record<string, string | boolean>;
+      }
+
+      const BOOLEAN_FLAGS = new Set(["help", "version", "uppercase", "json"]);
+      const ALIASES: Record<string, string> = { h: "help", v: "version", n: "name", u: "uppercase" };
+
+      /** Parse argv. Unknown flags throw so typos fail loudly instead of being ignored. */
+      export function parseArgs(argv: string[]): ParsedArgs {
+        const positionals: string[] = [];
+        const flags: Record<string, string | boolean> = {};
+
+        for (let i = 0; i < argv.length; i++) {
+          const token = argv[i]!;
+
+          if (token === "--") {
+            positionals.push(...argv.slice(i + 1));
+            break;
+          }
+
+          if (token.startsWith("--")) {
+            const body = token.slice(2);
+            const eq = body.indexOf("=");
+            const key = eq === -1 ? body : body.slice(0, eq);
+            const inlineValue = eq === -1 ? undefined : body.slice(eq + 1);
+
+            if (BOOLEAN_FLAGS.has(key)) {
+              if (inlineValue !== undefined) throw new Error(`Flag --${key} does not take a value.`);
+              flags[key] = true;
+            } else if (key === "name") {
+              const value = inlineValue ?? argv[++i];
+              if (value === undefined) throw new Error("Flag --name needs a value.");
+              flags.name = value;
+            } else {
+              throw new Error(`Unknown option: --${key}`);
+            }
+            continue;
+          }
+
+          if (token.startsWith("-") && token !== "-") {
+            const letters = token.slice(1);
+            for (let j = 0; j < letters.length; j++) {
+              const letter = letters[j]!;
+              const key = ALIASES[letter];
+              if (!key) throw new Error(`Unknown option: -${letter}`);
+              if (key === "name") {
+                const value = letters.slice(j + 1) || argv[++i];
+                if (!value) throw new Error("Flag -n needs a value.");
+                flags.name = value;
+                break;
+              }
+              flags[key] = true;
+            }
+            continue;
+          }
+
+          positionals.push(token);
+        }
+
+        return { positionals, flags };
+      }
+  - path: src/commands/greet.ts
+    summary: Pure command logic, easy to unit test without touching the terminal
+    content: |
+      export interface GreetOptions {
+        uppercase?: boolean;
+      }
+
+      export function greet(name: string, options: GreetOptions = {}): string {
+        const who = name.trim() || "world";
+        const message = `Hello, ${who}! From {{title}}.`;
+        return options.uppercase ? message.toUpperCase() : message;
+      }
+  - path: src/config.ts
+    when: config
+    summary: User config loader (created when config support is enabled)
+    content: |
+      import { mkdir, readFile, writeFile } from "node:fs/promises";
+      import { homedir } from "node:os";
+      import { dirname, join } from "node:path";
+
+      export interface Config {
+        defaultName: string;
+      }
+
+      const CONFIG_PATH = join(
+        process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"),
+        "{{slug}}",
+        "config.json",
+      );
+      const DEFAULT_CONFIG: Config = { defaultName: "world" };
+
+      export async function loadConfig(): Promise<Config> {
+        try {
+          const parsed: unknown = JSON.parse(await readFile(CONFIG_PATH, "utf8"));
+          if (parsed && typeof parsed === "object" && typeof (parsed as Config).defaultName === "string") {
+            return { defaultName: (parsed as Config).defaultName };
+          }
+        } catch {
+          // Missing or invalid config falls back to defaults.
+        }
+        return { ...DEFAULT_CONFIG };
+      }
+
+      export async function saveConfig(config: Config): Promise<void> {
+        await mkdir(dirname(CONFIG_PATH), { recursive: true });
+        await writeFile(CONFIG_PATH, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+      }
+  - path: tests/args.test.ts
+    content: |
+      import { describe, expect, test } from "bun:test";
+      import { parseArgs } from "../src/args.ts";
+
+      describe("parseArgs", () => {
+        test("parses long flags with values", () => {
+          expect(parseArgs(["--name", "Ada", "--uppercase"])).toEqual({
+            positionals: [],
+            flags: { name: "Ada", uppercase: true },
+          });
+        });
+
+        test("supports short flags and inline values", () => {
+          expect(parseArgs(["-u", "-nAda", "extra"])).toEqual({
+            positionals: ["extra"],
+            flags: { uppercase: true, name: "Ada" },
+          });
+          expect(parseArgs(["--name=Grace"]).flags.name).toBe("Grace");
+        });
+
+        test("treats tokens after -- as positional", () => {
+          expect(parseArgs(["--", "--name", "x"])).toEqual({
+            positionals: ["--name", "x"],
+            flags: {},
+          });
+        });
+
+        test("rejects unknown flags", () => {
+          expect(() => parseArgs(["--nope"])).toThrow("Unknown option: --nope");
+          expect(() => parseArgs(["-n"])).toThrow("Flag -n needs a value.");
+        });
+      });
+  - path: tests/greet.test.ts
+    content: |
+      import { describe, expect, test } from "bun:test";
+      import { greet } from "../src/commands/greet.ts";
+
+      describe("greet", () => {
+        test("greets the given name", () => {
+          expect(greet("Ada")).toBe("Hello, Ada! From {{title}}.");
+        });
+
+        test("can uppercase the greeting", () => {
+          expect(greet("Ada", { uppercase: true })).toBe("HELLO, ADA! FROM {{title | upper}}.");
+        });
+
+        test("falls back to world", () => {
+          expect(greet("  ")).toBe("Hello, world! From {{title}}.");
+        });
+      });
+  - path: README.md
+    summary: Usage, development and distribution notes
+    content: |
+      # {{title}}
+
+      {{description}}
+
+      ## Usage
+
+      ```sh
+      bun run src/cli.ts Ada --uppercase
+      bun run src/cli.ts --help
+      bun run src/cli.ts --json
+      ```
+
+      ## Development
+
+      ```sh
+      bun install
+      bun test
+      bun run typecheck
+      bun run dev -- Ada
+      ```
+
+      ## Build a standalone binary
+
+      ```sh
+      bun run build
+      ./dist/{{slug}} --help
+      ```
+
+      Bun compiles the CLI (including its runtime) into a single executable under `dist/`.
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `src/cli.ts` is the only executable entry. It handles help, exit codes and wiring; no domain logic lives there.
+  - `src/args.ts` turns argv into a typed object and throws clear errors for invalid input. Add new flags there.
+  - Put command behaviour in `src/commands/` as pure functions that return values (or exit codes) so they stay easy to test.
+  - Any file I/O belongs in dedicated modules such as `src/config.ts`; keep tests out of the terminal.
+  - `bun run build` compiles to a single executable under `dist/`. Do not commit it.
+after:
+  - bun install
+  - bun test
+  - bun run typecheck
+  - bun run dev -- --help
+  - bun run build

@@ -1,0 +1,240 @@
+version: 1
+id: elixir-mix
+name: Elixir OTP Application
+language: Elixir
+runtime: Mix
+category: Library
+description: An OTP application generated with Mix — supervised application module, documented public API with doctests, ExUnit tests and formatter configuration.
+tags: [elixir, otp, mix, exunit, beam]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a small, fault-tolerant Elixir application."
+files:
+  - path: mix.exs
+    summary: Mix project — OTP application callback, version and metadata
+    content: |+
+      defmodule {{pascal}}.MixProject do
+        use Mix.Project
+
+        def project do
+          [
+            app: :{{snake}},
+            version: "0.1.0",
+            elixir: "~> 1.17",
+            start_permanent: Mix.env() == :prod,
+            description: {{description | elixir}},
+            package: package(),
+            deps: deps()
+          ]
+        end
+
+        # Run "mix help compile.app" to learn about applications.
+        def application do
+          [
+            extra_applications: [:logger],
+            mod: { {{pascal}}.Application, [] }
+          ]
+        end
+
+        defp package do
+          [
+            licenses: ["MIT"],
+            links: %{}
+          ]
+        end
+
+        defp deps do
+          []
+        end
+      end
+  - path: lib/{{snake}}.ex
+    summary: Public module — version and greeting with doctests
+    content: |+
+      defmodule {{pascal}} do
+        @moduledoc {{description | elixir}}
+
+        @version "0.1.0"
+
+        @doc """
+        Returns the application version.
+
+        ## Examples
+
+            iex> {{pascal}}.version()
+            "0.1.0"
+
+        """
+        @spec version() :: String.t()
+        def version, do: @version
+
+        @doc """
+        Builds a friendly greeting for `name`. Blank names fall back to `"world"`.
+
+        ## Examples
+
+            iex> {{pascal}}.greet("Ada")
+            "Hello, Ada! From {{title}}."
+
+            iex> {{pascal}}.greet("   ")
+            "Hello, world! From {{title}}."
+
+        """
+        @spec greet(String.t() | nil) :: String.t()
+        def greet(name) do
+          who =
+            name
+            |> to_string()
+            |> String.trim()
+            |> case do
+              "" -> "world"
+              trimmed -> trimmed
+            end
+
+          "Hello, #{who}! From {{title}}."
+        end
+      end
+  - path: lib/{{snake}}/application.ex
+    summary: OTP application — starts the supervision tree
+    content: |+
+      defmodule {{pascal}}.Application do
+        @moduledoc """
+        Starts the supervision tree for {{title}}.
+
+        Add long-running workers and registries to `children` and give each one a
+        `child_spec/1`. Keep this module free of business logic.
+        """
+
+        use Application
+
+        @impl true
+        def start(_type, _args) do
+          children = [
+            # Add workers here, for example: { {{pascal}}.Worker, [] }
+          ]
+
+          opts = [strategy: :one_for_one, name: {{pascal}}.Supervisor]
+          Supervisor.start_link(children, opts)
+        end
+      end
+  - path: test/test_helper.exs
+    summary: Boots ExUnit before tests run
+    content: |+
+      ExUnit.start()
+  - path: test/{{snake}}_test.exs
+    summary: ExUnit suite — doctests plus behaviour tests
+    content: |+
+      defmodule {{pascal}}Test do
+        use ExUnit.Case, async: true
+
+        doctest {{pascal}}
+
+        test "greets the given name" do
+          assert {{pascal}}.greet("Ada") == "Hello, Ada! From {{title}}."
+        end
+
+        test "falls back to world for blank names" do
+          assert {{pascal}}.greet("   ") == "Hello, world! From {{title}}."
+          assert {{pascal}}.greet(nil) == "Hello, world! From {{title}}."
+        end
+
+        test "exposes the application version" do
+          assert {{pascal}}.version() == "0.1.0"
+        end
+      end
+  - path: .formatter.exs
+    summary: Inputs used by `mix format`
+    content: |+
+      [
+        inputs: ["{mix,.formatter}.exs", "{config,lib,test}/**/*.{ex,exs}"]
+      ]
+  - path: .gitignore
+    content: |+
+      /_build/
+      /deps/
+      /cover/
+      /doc/
+      /*.ez
+      {{slug}}-*.tar
+      erl_crash.dump
+      .elixir_ls/
+      .DS_Store
+  - path: README.md
+    summary: Run, test and layout guide
+    content: |+
+      # {{title}}
+
+      {{description}}
+
+      An OTP application generated with Mix for Elixir 1.17+.
+
+      ## Try it
+
+      ```sh
+      iex -S mix
+      ```
+
+      ```elixir
+      {{pascal}}.greet("Ada")
+      # => "Hello, Ada! From {{title}}."
+
+      {{pascal}}.version()
+      # => "0.1.0"
+      ```
+
+      ## Test and format
+
+      ```sh
+      mix test
+      mix format --check-formatted
+      ```
+
+      ## Layout
+
+      ```text
+      mix.exs                           project, application callback, deps
+      lib/{{snake}}.ex                    public API (docs + doctests)
+      lib/{{snake}}/application.ex        OTP supervision tree
+      test/{{snake}}_test.exs             ExUnit tests (doctest {{pascal}})
+      test/test_helper.exs              ExUnit.start()
+      .formatter.exs                    inputs for mix format
+      ```
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |+
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `mix.exs` defines project metadata and the OTP application callback (`mod: { {{pascal}}.Application, [] }`). Keep only configuration and dependency lists there.
+  - `lib/{{snake}}/application.ex` starts the supervision tree. Register every long-running process as a child with a `child_spec/1` rather than spawning unlinked processes.
+  - The public API lives in `lib/{{snake}}.ex` under module `{{pascal}}`. Add `@doc` examples (they run as doctests) and `@spec` typespecs to every public function.
+  - Organise new domain modules under `lib/{{snake}}/` in modules named `{{pascal}}.*`. Keep processes free of business logic; isolate effects around pure functions.
+  - Tests live in `test/` with `*_test.exs` and use ExUnit (`async: true` where safe). Run `mix test` and `mix format --check-formatted` before committing.
+  - Prefer pattern matching and `with` over nested conditionals, and return tagged tuples (`{:ok, value}` / `{:error, reason}`) for fallible operations.
+after:
+  - mix compile --warnings-as-errors
+  - mix test
+  - mix format

@@ -1,0 +1,197 @@
+version: 1
+id: go-cli
+name: Go CLI
+language: Go
+category: CLI
+description: "A standard-layout Go command-line application — a thin cmd entry, testable internal command logic, flag parsing and a Makefile-free build."
+tags: [go, cli, standard-library]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a small, fast Go command-line tool."
+  - key: module
+    label: Go module path
+    type: string
+    default: "example.com/{{slug}}"
+    help: The module path used in go.mod and internal imports (usually your repository URL).
+files:
+  - path: go.mod
+    summary: Module definition — standard library only
+    content: |
+      module {{module}}
+
+      go 1.24
+  - path: cmd/{{slug}}/main.go
+    summary: Thin main package — parses nothing, only delegates to internal/app
+    content: |
+      package main
+
+      import (
+      	"os"
+
+      	"{{module}}/internal/app"
+      )
+
+      func main() {
+      	os.Exit(app.Run(os.Args[1:], os.Stdout, os.Stderr))
+      }
+  - path: internal/app/app.go
+    summary: Command logic in an internal package — takes args and writers, returns an exit code
+    content: |
+      // Package app holds the command logic for {{slug}}.
+      package app
+
+      import (
+      	"errors"
+      	"flag"
+      	"fmt"
+      	"io"
+      )
+
+      // Version is the version reported by --version.
+      const Version = "0.1.0"
+
+      // Run executes the command and returns a process exit code.
+      func Run(args []string, stdout, stderr io.Writer) int {
+      	fs := flag.NewFlagSet("{{slug}}", flag.ContinueOnError)
+      	fs.SetOutput(stderr)
+
+      	name := fs.String("name", "world", "who to greet")
+      	showVersion := fs.Bool("version", false, "print the version and exit")
+
+      	if err := fs.Parse(args); err != nil {
+      		if errors.Is(err, flag.ErrHelp) {
+      			return 0
+      		}
+      		return 2
+      	}
+
+      	if *showVersion {
+      		fmt.Fprintln(stdout, Version)
+      		return 0
+      	}
+
+      	fmt.Fprintf(stdout, "Hello, %s! From {{title}}.\n", *name)
+      	return 0
+      }
+  - path: internal/app/app_test.go
+    summary: Table-style tests exercising Run with in-memory writers
+    content: |
+      package app
+
+      import (
+      	"bytes"
+      	"strings"
+      	"testing"
+      )
+
+      func TestRunGreetsName(t *testing.T) {
+      	var stdout, stderr bytes.Buffer
+      	code := Run([]string{"-name", "Ada"}, &stdout, &stderr)
+      	if code != 0 {
+      		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr.String())
+      	}
+      	want := "Hello, Ada! From {{title}}.\n"
+      	if stdout.String() != want {
+      		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+      	}
+      }
+
+      func TestRunVersion(t *testing.T) {
+      	var stdout, stderr bytes.Buffer
+      	code := Run([]string{"--version"}, &stdout, &stderr)
+      	if code != 0 || strings.TrimSpace(stdout.String()) != Version {
+      		t.Fatalf("code=%d stdout=%q, want version %q", code, stdout.String(), Version)
+      	}
+      }
+
+      func TestRunRejectsUnknownFlag(t *testing.T) {
+      	var stdout, stderr bytes.Buffer
+      	if code := Run([]string{"--nope"}, &stdout, &stderr); code != 2 {
+      		t.Fatalf("exit code = %d, want 2", code)
+      	}
+      	if !strings.Contains(stderr.String(), "flag provided but not defined") {
+      		t.Fatalf("stderr = %q, want flag error", stderr.String())
+      	}
+      }
+  - path: README.md
+    summary: Build, run and layout notes
+    content: |
+      # {{title}}
+
+      {{description}}
+
+      ## Run
+
+      ```sh
+      go run ./cmd/{{slug}} --name Ada
+      go run ./cmd/{{slug}} --help
+      ```
+
+      ## Test and build
+
+      ```sh
+      go test ./...
+      go vet ./...
+      go build -o bin/ ./cmd/{{slug}}
+      ```
+
+      `go build -o bin/` writes `bin/{{slug}}` on Unix and `bin/{{slug}}.exe` on Windows.
+
+      ## Layout
+
+      ```text
+      cmd/{{slug}}/main.go   process entry: wires args, stdout/stderr and os.Exit
+      internal/app/          command logic and tests (not importable by other modules)
+      go.mod                 module {{module}}
+      ```
+
+      Change `module` in `go.mod` (or re-scaffold with a different module variable) if your repository path differs.
+
+      ## License
+
+      MIT
+  - path: .gitignore
+    content: |
+      bin/
+      *.exe
+      *.test
+      *.out
+      .DS_Store
+  - path: LICENSE
+    content: |
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `cmd/{{slug}}/main.go` is the only `package main`. It wires `os.Args`, stdout/stderr and `os.Exit(app.Run(...))` — nothing else.
+  - Command behaviour lives in `internal/app`. `Run(args, stdout, stderr) int` accepts writers and returns an exit code, which makes every path testable in memory.
+  - `internal/` is deliberate: other modules cannot import it. Keep private implementation there and add a public package only when you truly need an API.
+  - Use the standard library first. `flag` handles parsing; errors go to stderr and usage errors return exit code 2.
+  - Format with `gofmt`, run `go vet ./...` and `go test ./...` before committing.
+  - Replace `{{module}}` everywhere consistently if you change the module path.
+after:
+  - go mod tidy
+  - go test ./...
+  - go vet ./...
+  - go build -o bin/ ./cmd/{{slug}}
+  - go run ./cmd/{{slug}} --name Ada

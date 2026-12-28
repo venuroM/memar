@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-install:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun test tests/install.test.ts
+      - name: Verify persisted user PATH on a disposable Windows runner
+        shell: pwsh
+        run: |
+          $env:MEMAR_HOME = Join-Path $env:RUNNER_TEMP "Memar CI"
+          $before = [Environment]::GetEnvironmentVariable('Path', 'User')
+          $bin = Join-Path $env:MEMAR_HOME 'bin'
+          # The fixture is copied only. Run the actual CLI from source.
+          foreach ($pass in 1..2) {
+            bun run src/cli.ts install --from LICENSE --json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (@($path -split ';' | Where-Object { $_ -eq $bin }).Count -ne 1) {
+            throw "Expected exactly one Memar PATH entry"
+          }
+          bun run src/cli.ts uninstall --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $before) {
+            throw "Uninstall changed unrelated PATH entries"
+          }
+
+  projects:
+    uses: ./.github/workflows/generated.yml
+    with:
+      sha: ${{ github.sha }}
+
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run unit & integration tests
+        run: bun test

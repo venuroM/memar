@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="Memar logo">
+  <rect width="32" height="32" rx="9" fill="#10262b"/>
+  <path d="M9 24V15a7 7 0 0 1 14 0v9" fill="none" stroke="#f3efe6" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M13 24v-7a3 3 0 0 1 6 0v7" fill="none" stroke="#19a79b" stroke-width="2" stroke-linecap="round"/>
+  <path d="M16 5.5l2.2 2.2L16 9.9l-2.2-2.2z" fill="#e6a83c"/>
+</svg>

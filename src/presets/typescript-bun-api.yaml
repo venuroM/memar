@@ -1,0 +1,393 @@
+version: 1
+id: typescript-bun-api
+name: Bun TypeScript HTTP API
+language: TypeScript
+runtime: Bun
+category: API
+description: A zero-dependency JSON API on Bun.serve with a small router, consistent error envelopes, validation and route tests that call fetch directly.
+tags: [typescript, bun, api, http, rest]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a small, dependency-free JSON API."
+files:
+  - path: package.json
+    summary: Scripts for watch mode, tests and typechecking
+    content: |
+      {
+        "name": "{{slug}}",
+        "version": "0.1.0",
+        "description": {{description | json}},
+        "type": "module",
+        "private": true,
+        "scripts": {
+          "dev": "bun --watch src/server.ts",
+          "start": "bun run src/server.ts",
+          "test": "bun test",
+          "typecheck": "tsc --noEmit"
+        },
+        "devDependencies": {
+          "@types/bun": "^1.3.0",
+          "typescript": "^5.9.0"
+        }
+      }
+  - path: tsconfig.json
+    content: |
+      {
+        "compilerOptions": {
+          "target": "ESNext",
+          "module": "ESNext",
+          "moduleResolution": "bundler",
+          "lib": ["ESNext"],
+          "types": ["bun"],
+          "strict": true,
+          "noUncheckedIndexedAccess": true,
+          "verbatimModuleSyntax": true,
+          "allowImportingTsExtensions": true,
+          "noEmit": true,
+          "skipLibCheck": true
+        },
+        "include": ["src", "tests"]
+      }
+  - path: .gitignore
+    content: |
+      node_modules/
+      *.log
+      .env
+      .DS_Store
+  - path: src/server.ts
+    summary: Process entry point — reads PORT and starts Bun.serve
+    content: |
+      import { createApp } from "./app.ts";
+
+      const port = Number(process.env.PORT ?? 3000);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        console.error(`Invalid PORT: ${process.env.PORT}`);
+        process.exit(1);
+      }
+
+      const app = createApp();
+      const server = Bun.serve({
+        port,
+        fetch: (request) => app.fetch(request),
+      });
+
+      console.log(`{{title}} API listening on http://localhost:${server.port}`);
+  - path: src/app.ts
+    summary: Composition root — wires routes, injects stores and normalizes errors
+    content: |
+      import { HttpError, problem } from "./lib/http.ts";
+      import { handleHealth } from "./routes/health.ts";
+      import { NotesStore, handleNotes } from "./routes/notes.ts";
+
+      export interface App {
+        fetch(request: Request): Promise<Response>;
+      }
+
+      export function createApp(): App {
+        const notes = new NotesStore();
+
+        async function fetch(request: Request): Promise<Response> {
+          const url = new URL(request.url);
+          const path = url.pathname;
+
+          try {
+            if (path === "/health" && request.method === "GET") {
+              return handleHealth();
+            }
+            if (path === "/notes" || path.startsWith("/notes/")) {
+              return await handleNotes(request, path, notes);
+            }
+            return problem(404, "not_found", `No route for ${request.method} ${path}`);
+          } catch (error) {
+            if (error instanceof HttpError) {
+              return problem(error.status, error.code, error.message);
+            }
+            console.error("Unhandled error", error);
+            return problem(500, "internal_error", "Something went wrong.");
+          }
+        }
+
+        return { fetch };
+      }
+  - path: src/lib/http.ts
+    summary: JSON responses, RFC-style error envelopes, typed HttpError and JSON body parsing
+    content: |
+      export class HttpError extends Error {
+        readonly status: number;
+        readonly code: string;
+
+        constructor(status: number, code: string, message: string) {
+          super(message);
+          this.name = "HttpError";
+          this.status = status;
+          this.code = code;
+        }
+      }
+
+      const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
+
+      export function json(data: unknown, init: ResponseInit = {}): Response {
+        return new Response(JSON.stringify(data), {
+          ...init,
+          headers: { ...JSON_HEADERS, ...(init.headers ?? {}) },
+        });
+      }
+
+      export function problem(status: number, code: string, message: string): Response {
+        return json({ error: { code, message } }, { status });
+      }
+
+      export async function readJson(request: Request): Promise<unknown> {
+        const contentType = request.headers.get("content-type") ?? "";
+        if (!contentType.toLowerCase().includes("application/json")) {
+          throw new HttpError(415, "unsupported_media_type", "Send a body with Content-Type: application/json.");
+        }
+        try {
+          return await request.json();
+        } catch {
+          throw new HttpError(400, "invalid_json", "Request body is not valid JSON.");
+        }
+      }
+  - path: src/routes/health.ts
+    summary: Liveness endpoint used by uptime checks and tests
+    content: |
+      import { json } from "../lib/http.ts";
+
+      export function handleHealth(): Response {
+        return json({
+          status: "ok",
+          service: "{{slug}}",
+          version: "0.1.0",
+          timestamp: new Date().toISOString(),
+        });
+      }
+  - path: src/routes/notes.ts
+    summary: Notes resource — HTTP handlers plus an injectable in-memory store
+    content: |
+      import { HttpError, json, readJson } from "../lib/http.ts";
+
+      export interface Note {
+        id: string;
+        title: string;
+        createdAt: string;
+      }
+
+      /** In-memory repository. Replace it with a database without touching the handlers. */
+      export class NotesStore {
+        private readonly notes = new Map<string, Note>();
+
+        list(): Note[] {
+          return [...this.notes.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        }
+
+        get(id: string): Note | undefined {
+          return this.notes.get(id);
+        }
+
+        create(title: string): Note {
+          const note: Note = {
+            id: crypto.randomUUID().slice(0, 8),
+            title,
+            createdAt: new Date().toISOString(),
+          };
+          this.notes.set(note.id, note);
+          return note;
+        }
+
+        delete(id: string): boolean {
+          return this.notes.delete(id);
+        }
+      }
+
+      function parseTitle(body: unknown): string {
+        if (!body || typeof body !== "object" || typeof (body as { title?: unknown }).title !== "string") {
+          throw new HttpError(422, "validation_error", "`title` is required and must be a string.");
+        }
+        const title = (body as { title: string }).title.trim();
+        if (title.length === 0 || title.length > 200) {
+          throw new HttpError(422, "validation_error", "`title` must be between 1 and 200 characters.");
+        }
+        return title;
+      }
+
+      function methodNotAllowed(allow: string): Response {
+        return json(
+          { error: { code: "method_not_allowed", message: "Method not allowed for this route." } },
+          { status: 405, headers: { allow } },
+        );
+      }
+
+      export async function handleNotes(request: Request, path: string, store: NotesStore): Promise<Response> {
+        const method = request.method;
+        const rest = path.slice("/notes".length).replace(/^\/+/, "");
+
+        if (rest === "") {
+          if (method === "GET") return json({ data: store.list() });
+          if (method === "POST") {
+            const note = store.create(parseTitle(await readJson(request)));
+            return json({ data: note }, { status: 201, headers: { location: `/notes/${note.id}` } });
+          }
+          return methodNotAllowed("GET, POST");
+        }
+
+        const [id, ...extra] = rest.split("/");
+        if (!id || extra.length > 0) {
+          return json({ error: { code: "not_found", message: "No such note route." } }, { status: 404 });
+        }
+
+        if (method === "GET") {
+          const note = store.get(id);
+          if (!note) throw new HttpError(404, "not_found", `Note "${id}" does not exist.`);
+          return json({ data: note });
+        }
+        if (method === "DELETE") {
+          if (!store.delete(id)) throw new HttpError(404, "not_found", `Note "${id}" does not exist.`);
+          return new Response(null, { status: 204 });
+        }
+        return methodNotAllowed("GET, DELETE");
+      }
+  - path: tests/app.test.ts
+    summary: Route tests through app.fetch() — no ports, no flakiness
+    content: |
+      import { beforeEach, describe, expect, test } from "bun:test";
+      import { createApp, type App } from "../src/app.ts";
+
+      let app: App = createApp();
+      beforeEach(() => {
+        app = createApp();
+      });
+
+      function createNote(title: string): Promise<Response> {
+        return app.fetch(
+          new Request("http://localhost/notes", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ title }),
+          }),
+        );
+      }
+
+      describe("{{title}} API", () => {
+        test("reports health", async () => {
+          const response = await app.fetch(new Request("http://localhost/health"));
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({ status: "ok", service: "{{slug}}", version: "0.1.0" });
+        });
+
+        test("creates, lists, fetches and deletes notes", async () => {
+          const created = await createNote("First note");
+          expect(created.status).toBe(201);
+          const body = (await created.json()) as { data: { id: string; title: string } };
+          expect(body.data.title).toBe("First note");
+          expect(created.headers.get("location")).toBe(`/notes/${body.data.id}`);
+
+          const list = (await (await app.fetch(new Request("http://localhost/notes"))).json()) as { data: unknown[] };
+          expect(list.data).toHaveLength(1);
+
+          const fetched = await app.fetch(new Request(`http://localhost/notes/${body.data.id}`));
+          expect(fetched.status).toBe(200);
+
+          const removed = await app.fetch(new Request(`http://localhost/notes/${body.data.id}`, { method: "DELETE" }));
+          expect(removed.status).toBe(204);
+        });
+
+        test("validates payloads and reports missing notes", async () => {
+          const invalid = await createNote("   ");
+          expect(invalid.status).toBe(422);
+          expect(await invalid.json()).toEqual({
+            error: { code: "validation_error", message: "`title` must be between 1 and 200 characters." },
+          });
+
+          const missing = await app.fetch(new Request("http://localhost/notes/nope"));
+          expect(missing.status).toBe(404);
+        });
+      });
+  - path: README.md
+    summary: Endpoint reference, curl examples and project layout
+    content: |
+      # {{title}}
+
+      {{description}}
+
+      Built on `Bun.serve` with no runtime dependencies.
+
+      ## Run
+
+      ```sh
+      bun install
+      bun run dev        # http://localhost:3000
+      bun test
+      bun run typecheck
+      ```
+
+      Set `PORT` to change the listening port.
+
+      ## Endpoints
+
+      | Method | Path | Description |
+      | --- | --- | --- |
+      | GET | `/health` | Liveness check |
+      | GET | `/notes` | List notes |
+      | POST | `/notes` | Create a note (`{ "title": "..." }`) |
+      | GET | `/notes/:id` | Fetch one note |
+      | DELETE | `/notes/:id` | Delete a note |
+
+      ```sh
+      curl -s http://localhost:3000/notes \
+        -H 'content-type: application/json' \
+        -d '{"title":"Ship it"}'
+      ```
+
+      ## Layout
+
+      ```text
+      src/
+        server.ts        process entry (PORT, Bun.serve)
+        app.ts           composition root: routes + stores + errors
+        lib/http.ts      JSON helpers and HttpError
+        routes/          resource handlers
+      tests/app.test.ts  in-process requests against app.fetch
+      ```
+
+      The notes store is in memory; replace `NotesStore` with a real database adapter when you need persistence.
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `src/server.ts` is the process entry: environment config and `Bun.serve` only.
+  - `src/app.ts` is the composition root. It creates stores, dispatches routes and maps `HttpError` to error envelopes.
+  - Put resource handlers in `src/routes/` and shared helpers in `src/lib/`. Keep handlers free of global state; receive dependencies as arguments.
+  - Throw `HttpError` for expected failures and use `json()` / `problem()` for consistent responses.
+  - Tests call `app.fetch(new Request(...))` in-process. No listening socket is needed.
+  - Response shape: `{ "data": ... }` on success, `{ "error": { "code", "message" } }` on failure.
+after:
+  - bun install
+  - bun test
+  - bun run typecheck
+  - bun run dev

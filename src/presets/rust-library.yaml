@@ -1,0 +1,198 @@
+version: 1
+id: rust-library
+name: Rust Library
+language: Rust
+runtime: Cargo
+category: Library
+description: A zero-dependency Rust library crate with a clean public API, documented modules, unit tests, doctests and integration tests under tests/.
+tags: [rust, library, crate, cargo]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a small, well-documented Rust library."
+files:
+  - path: Cargo.toml
+    summary: Library manifest with docs.rs metadata
+    content: |+
+      [package]
+      name = "{{slug}}"
+      version = "0.1.0"
+      edition = "2024"
+      description = {{description | toml}}
+      authors = [{{author | toml}}]
+      license = "MIT"
+      readme = "README.md"
+      keywords = ["{{slug}}"]
+
+      [lib]
+      name = "{{snake}}"
+      path = "src/lib.rs"
+
+      [dependencies]
+
+      [lints.rust]
+      unsafe_code = "forbid"
+
+      [lints.clippy]
+      all = { level = "warn", priority = -1 }
+  - path: src/lib.rs
+    summary: Crate root — docs, module declarations and public re-exports
+    content: |+
+      //! # {{title}}
+      //!
+      //! {{description | line}}
+      //!
+      //! ```
+      //! use {{snake}}::greet;
+      //!
+      //! assert_eq!(greet("Ada"), "Hello, Ada! From {{title}}.");
+      //! ```
+
+      mod format;
+
+      pub use format::{greet, normalize_name};
+
+      /// Version of the crate, taken from `Cargo.toml`.
+      pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+  - path: src/format.rs
+    summary: Domain module — name normalization and greeting composition
+    content: |+
+      /// Trim surrounding whitespace from a name and fall back to `world` when empty.
+      ///
+      /// ```
+      /// # use {{snake}}::normalize_name;
+      /// assert_eq!(normalize_name("  Ada  "), "Ada");
+      /// assert_eq!(normalize_name("   "), "world");
+      /// ```
+      pub fn normalize_name(input: &str) -> &str {
+          let trimmed = input.trim();
+          if trimmed.is_empty() { "world" } else { trimmed }
+      }
+
+      /// Build the greeting for `name`.
+      ///
+      /// ```
+      /// # use {{snake}}::greet;
+      /// assert_eq!(greet("Ada"), "Hello, Ada! From {{title}}.");
+      /// ```
+      pub fn greet(name: &str) -> String {
+          format!("Hello, {}! From {{title}}.", normalize_name(name))
+      }
+
+      #[cfg(test)]
+      mod tests {
+          use super::*;
+
+          #[test]
+          fn trims_and_falls_back() {
+              assert_eq!(normalize_name(" Grace "), "Grace");
+              assert_eq!(normalize_name("\t\n"), "world");
+          }
+
+          #[test]
+          fn greets_ada() {
+              assert_eq!(greet("Ada"), "Hello, Ada! From {{title}}.");
+          }
+      }
+  - path: tests/integration.rs
+    summary: Integration tests that exercise the crate exactly as downstream users do
+    content: |+
+      use {{snake}}::{VERSION, greet, normalize_name};
+
+      #[test]
+      fn public_api_greets_by_name() {
+          assert_eq!(greet("Ada"), "Hello, Ada! From {{title}}.");
+      }
+
+      #[test]
+      fn blank_names_become_world() {
+          assert_eq!(normalize_name("  "), "world");
+          assert_eq!(greet("  "), "Hello, world! From {{title}}.");
+      }
+
+      #[test]
+      fn exposes_a_version() {
+          assert_eq!(VERSION, "0.1.0");
+      }
+  - path: .gitignore
+    content: |+
+      /target
+      .DS_Store
+  - path: README.md
+    summary: Usage, features and development commands
+    content: |+
+      # {{title}}
+
+      {{description}}
+
+      ## Usage
+
+      ```toml
+      [dependencies]
+      {{slug}} = { path = "../{{slug}}" }
+      ```
+
+      ```rust
+      use {{snake}}::greet;
+
+      assert_eq!(greet("Ada"), "Hello, Ada! From {{title}}.");
+      ```
+
+      ## Development
+
+      ```sh
+      cargo test            # unit, integration and doc tests
+      cargo doc --open      # browse the generated API docs
+      cargo clippy --all-targets -- -D warnings
+      cargo fmt
+      ```
+
+      ## Layout
+
+      ```text
+      src/lib.rs          crate root: docs, modules, public re-exports
+      src/format.rs       domain logic and unit tests
+      tests/integration.rs  public-API tests
+      ```
+
+      Only re-export items from `src/lib.rs` that are part of the supported public API. Everything else stays private.
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |+
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `src/lib.rs` is the crate root and the only public surface. Declare modules as private `mod` and re-export the supported API with `pub use`.
+  - Keep domain logic in focused modules such as `src/format.rs`. Each module carries its own `#[cfg(test)] mod tests` for unit tests.
+  - Document every public item with rustdoc comments. Code blocks in docs are compiled and run as doctests, so keep examples working.
+  - Integration tests in `tests/` can only use the public API — add them for user-facing behaviour.
+  - Prefer borrowed inputs (`&str`, slices) over owned types in public signatures and return `String`/`Vec` only when the function creates data.
+  - The crate forbids `unsafe` and enables Clippy's `all` lints; run `cargo clippy --all-targets -- -D warnings`, `cargo test` and `cargo fmt --check` before committing.
+after:
+  - cargo fmt
+  - cargo test
+  - cargo clippy --all-targets -- -D warnings
+  - cargo doc --no-deps

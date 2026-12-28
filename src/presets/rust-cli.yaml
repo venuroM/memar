@@ -1,0 +1,175 @@
+version: 1
+id: rust-cli
+name: Rust CLI
+language: Rust
+runtime: Cargo
+category: CLI
+description: A clean Rust command-line binary with clap derive parsing, a testable library core, colored-free output and an optimised release profile.
+tags: [rust, cli, clap, cargo, binary]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a small, reliable command-line tool."
+files:
+  - path: Cargo.toml
+    summary: Package manifest — clap with derive, release profile tuned for binaries
+    content: |+
+      [package]
+      name = "{{slug}}"
+      version = "0.1.0"
+      edition = "2024"
+      description = {{description | toml}}
+      authors = [{{author | toml}}]
+      license = "MIT"
+      readme = "README.md"
+
+      [dependencies]
+      clap = { version = "4.5", features = ["derive"] }
+
+      [profile.release]
+      lto = true
+      strip = true
+  - path: src/main.rs
+    summary: Binary entry — parses arguments and prints the result
+    content: |+
+      use clap::Parser;
+      use {{snake}}::{cli::Cli, greet};
+
+      fn main() {
+          let cli = Cli::parse();
+          println!("{}", greet(&cli.name, cli.uppercase));
+      }
+  - path: src/lib.rs
+    summary: Library core — pure greeting logic so the binary stays thin and testable
+    content: |+
+      //! Core logic for the `{{slug}}` command-line tool.
+
+      pub mod cli;
+
+      /// Build the greeting message for the given options.
+      ///
+      /// Blank names fall back to `world`; `uppercase` folds the whole message.
+      pub fn greet(name: &str, uppercase: bool) -> String {
+          let who = name.trim();
+          let who = if who.is_empty() { "world" } else { who };
+          let message = format!("Hello, {who}! From {{title}}.");
+          if uppercase {
+              message.to_uppercase()
+          } else {
+              message
+          }
+      }
+  - path: src/cli.rs
+    summary: Declarative clap parser — flags, help text and defaults
+    content: |+
+      use clap::Parser;
+
+      /// {{description | line}}
+      #[derive(Debug, Parser)]
+      #[command(name = "{{slug}}", version, about)]
+      pub struct Cli {
+          /// Name to greet
+          #[arg(short, long, default_value = "world")]
+          pub name: String,
+
+          /// Print the greeting in uppercase
+          #[arg(short, long)]
+          pub uppercase: bool,
+      }
+  - path: tests/greet.rs
+    summary: Integration tests for the public library API
+    content: |+
+      use {{snake}}::greet;
+
+      #[test]
+      fn greets_the_given_name() {
+          assert_eq!(greet("Ada", false), "Hello, Ada! From {{title}}.");
+      }
+
+      #[test]
+      fn can_uppercase_the_message() {
+          assert_eq!(greet("Ada", true), "HELLO, ADA! FROM {{title | upper}}.");
+      }
+
+      #[test]
+      fn falls_back_to_world_for_blank_names() {
+          assert_eq!(greet("   ", false), "Hello, world! From {{title}}.");
+      }
+  - path: .gitignore
+    content: |+
+      /target
+      Cargo.lock
+      .DS_Store
+  - path: README.md
+    summary: Build, run and project layout
+    content: |+
+      # {{title}}
+
+      {{description}}
+
+      ## Run
+
+      ```sh
+      cargo run -- --name Ada
+      cargo run -- --name Ada --uppercase
+      cargo run -- --help
+      ```
+
+      ## Test and build
+
+      ```sh
+      cargo test
+      cargo clippy --all-targets -- -D warnings
+      cargo build --release
+      ./target/release/{{slug}} --name Ada
+      ```
+
+      ## Layout
+
+      ```text
+      src/main.rs     binary entry: parse args, print result
+      src/cli.rs      clap derive definitions and help text
+      src/lib.rs      pure, unit-testable core logic
+      tests/greet.rs  integration tests against the public API
+      ```
+
+      Keep command logic in the library and argument parsing in `src/cli.rs`; `main.rs` only wires them together.
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |+
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `src/main.rs` is a thin binary entry: parse arguments with `Cli::parse()` and print the result.
+  - `src/cli.rs` owns the command-line surface with clap's derive macros. Add flags there and document each with a doc comment so `--help` stays accurate.
+  - `src/lib.rs` holds pure, reusable logic. Keep it free of printing and process exits so unit and integration tests can call it directly.
+  - When an operation can fail, return `Result<T, E>` (or `anyhow::Result<T>` once you add `anyhow`) from library helpers and let `main` report the error.
+  - Run `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test` before committing.
+after:
+  - cargo fmt
+  - cargo test
+  - cargo clippy --all-targets -- -D warnings
+  - cargo run -- --name Ada

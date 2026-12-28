@@ -1,0 +1,95 @@
+name: Generated projects
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [web, python, native, managed, ruby-elixir]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - uses: actions/setup-python@v6
+        if: matrix.group == 'python'
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v6
+        if: matrix.group == 'native'
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - uses: actions/setup-java@v5
+        if: matrix.group == 'managed'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-dotnet@v5
+        if: matrix.group == 'managed'
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ruby/setup-ruby@v1
+        if: matrix.group == 'ruby-elixir'
+        with:
+          ruby-version: '3.3'
+      - uses: erlef/setup-beam@v1
+        if: matrix.group == 'ruby-elixir'
+        with:
+          otp-version: '27'
+          elixir-version: '1.18'
+      - name: Build and test generated projects outside the repository
+        env:
+          GROUP: ${{ matrix.group }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MEMAR_HOME="$RUNNER_TEMP/memar-home"
+          case "$GROUP" in
+            web) ids="typescript-bun-library typescript-bun-cli typescript-bun-api typescript-react-vite web-static" ;;
+            python) ids="python-package python-fastapi" ;;
+            native) ids="go-cli go-http-service rust-cli rust-library c-cmake cpp-cmake" ;;
+            managed) ids="java-maven csharp-dotnet" ;;
+            ruby-elixir) ids="ruby-gem elixir-mix" ;;
+            *) exit 1 ;;
+          esac
+          for id in $ids; do
+            echo "::group::$id"
+            dest="$RUNNER_TEMP/$id/sample-project"
+            bun run src/cli.ts new "$id" "$dest" -y --no-agent --no-run-after
+            (
+              cd "$dest"
+              test -s AGENTS.md && test -s .memar/manifest.json || exit 1
+              case "$id" in
+                typescript-bun-*) bun install && bun test && bun run typecheck || exit 1
+                  if [[ "$id" != typescript-bun-api ]]; then bun run build; fi ;;
+                typescript-react-vite) bun install; bun run build ;;
+                web-static) test -s index.html; test -s styles.css; node --check app.js ;;
+                python-*) python -m venv .venv; .venv/bin/python -m pip install -e ".[dev]"; .venv/bin/python -m pytest ;;
+                go-*) go test ./...; go vet ./... ;;
+                rust-*) cargo test ;;
+                c-cmake|cpp-cmake) cmake -S . -B build; cmake --build build; ctest --test-dir build --output-on-failure ;;
+                java-maven) mvn -B verify ;;
+                csharp-dotnet) dotnet test ;;
+                ruby-gem) bundle install; bundle exec rspec ;;
+                elixir-mix) mix compile --warnings-as-errors; mix test ;;
+              esac
+            )
+            echo "::endgroup::"
+          done

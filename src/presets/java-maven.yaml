@@ -1,0 +1,209 @@
+version: 1
+id: java-maven
+name: Java Maven Application
+language: Java
+runtime: Maven
+category: CLI
+description: A conventional Maven project targeting a modern LTS JDK, with JUnit 5, Surefire, a runnable JAR manifest and paths derived from the package variable.
+tags: [java, maven, junit, jvm]
+vars:
+  - key: package
+    label: Base package
+    type: string
+    default: "com.example.{{snake}}"
+    placeholder: com.example.myapp
+    help: Used for the package declaration and mirrored under src/main/java and src/test/java.
+  - key: javaVersion
+    label: Java version
+    type: select
+    options:
+      - value: "21"
+        label: Java 21 (LTS)
+      - value: "25"
+        label: Java 25 (LTS)
+    default: "21"
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a small, well-structured Java application."
+files:
+  - path: pom.xml
+    summary: Maven project object model — compiler release, JUnit 5, Surefire and runnable JAR
+    content: |+
+      <?xml version="1.0" encoding="UTF-8"?>
+      <project xmlns="http://maven.apache.org/POM/4.0.0"
+               xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+               xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+        <modelVersion>4.0.0</modelVersion>
+
+        <groupId>{{package}}</groupId>
+        <artifactId>{{slug}}</artifactId>
+        <version>0.1.0</version>
+        <packaging>jar</packaging>
+
+        <name>{{title}}</name>
+        <description>{{description | markup}}</description>
+
+        <properties>
+          <maven.compiler.release>{{javaVersion}}</maven.compiler.release>
+          <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+          <junit.version>5.11.4</junit.version>
+        </properties>
+
+        <dependencies>
+          <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+          </dependency>
+        </dependencies>
+
+        <build>
+          <plugins>
+            <plugin>
+              <groupId>org.apache.maven.plugins</groupId>
+              <artifactId>maven-compiler-plugin</artifactId>
+              <version>3.13.0</version>
+            </plugin>
+            <plugin>
+              <groupId>org.apache.maven.plugins</groupId>
+              <artifactId>maven-surefire-plugin</artifactId>
+              <version>3.5.2</version>
+            </plugin>
+            <plugin>
+              <groupId>org.apache.maven.plugins</groupId>
+              <artifactId>maven-jar-plugin</artifactId>
+              <version>3.4.2</version>
+              <configuration>
+                <archive>
+                  <manifest>
+                    <mainClass>{{package}}.App</mainClass>
+                  </manifest>
+                </archive>
+              </configuration>
+            </plugin>
+          </plugins>
+        </build>
+      </project>
+  - path: src/main/java/{{packagePath}}/App.java
+    summary: Application entry point and pure greeting function
+    content: |+
+      package {{package}};
+
+      /** Command-line entry point for {{title}}. */
+      public final class App {
+          private App() {}
+
+          public static void main(String[] args) {
+              String name = args.length > 0 ? args[0] : "world";
+              System.out.println(greet(name));
+          }
+
+          /** Build the greeting shown to the user. */
+          public static String greet(String name) {
+              String who = name == null || name.isBlank() ? "world" : name.trim();
+              return "Hello, " + who + "! From {{title}}.";
+          }
+      }
+  - path: src/test/java/{{packagePath}}/AppTest.java
+    summary: JUnit 5 tests covering the greeting behaviour
+    content: |+
+      package {{package}};
+
+      import static org.junit.jupiter.api.Assertions.assertEquals;
+
+      import org.junit.jupiter.api.Test;
+
+      class AppTest {
+          @Test
+          void greetsByName() {
+              assertEquals("Hello, Ada! From {{title}}.", App.greet("Ada"));
+          }
+
+          @Test
+          void fallsBackToWorldForBlankNames() {
+              assertEquals("Hello, world! From {{title}}.", App.greet("   "));
+              assertEquals("Hello, world! From {{title}}.", App.greet(null));
+          }
+      }
+  - path: .gitignore
+    content: |+
+      target/
+      .idea/
+      *.iml
+      .vscode/
+      .classpath
+      .project
+      .settings/
+      .DS_Store
+  - path: README.md
+    summary: Build, run and test instructions with layout
+    content: |+
+      # {{title}}
+
+      {{description}}
+
+      Built for Java {{javaVersion}} with Maven and JUnit 5.
+
+      ## Run
+
+      ```sh
+      mvn -q package
+      java -jar target/{{slug}}-0.1.0.jar Ada
+      ```
+
+      ## Test and verify
+
+      ```sh
+      mvn test
+      mvn verify
+      ```
+
+      ## Layout
+
+      ```text
+      pom.xml                                   dependencies, plugins and manifest
+      src/main/java/{{packagePath}}/App.java     entry point + greeting logic
+      src/test/java/{{packagePath}}/AppTest.java JUnit 5 tests
+      ```
+
+      The Java package (`{{package}}`) and the folder layout under `src/main/java` and `src/test/java` stay in sync — rename both together if you change the package.
+
+      ## License
+
+      MIT
+  - path: LICENSE
+    content: |+
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `pom.xml` is the single source of truth for dependencies, Java release and plugins. Avoid adding ad-hoc build scripts.
+  - Java sources live under `src/main/java/{{packagePath}}` inside package `{{package}}`; tests mirror the package under `src/test/java/{{packagePath}}`. If you rename the package, update the `package` declarations and move the folders together.
+  - `App.java` keeps `greet` as a pure, testable function and `main` as a thin wrapper that reads arguments and prints. Add new features as small classes with focused responsibilities.
+  - Use JUnit 5 (`org.junit.jupiter.api`) for tests. Every public behaviour should have a test in the mirrored test package.
+  - Prefer the standard library (`java.*`) and modern language features available in Java {{javaVersion}} (records, sealed types, switch expressions, text blocks) over extra dependencies.
+  - Run `mvn test` (and `mvn verify`) before committing; keep the build warning-free.
+after:
+  - mvn test
+  - mvn package
+  - java -jar target/{{slug}}-0.1.0.jar Ada

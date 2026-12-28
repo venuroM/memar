@@ -1,0 +1,307 @@
+version: 1
+id: go-http-service
+name: Go HTTP Service
+language: Go
+category: API
+description: A standard-library Go HTTP service using Go 1.24+ and method routing, JSON helpers, timeouts, graceful shutdown and httptest-based handler tests.
+tags: [go, http, api, service, standard-library]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a small, production-minded Go HTTP service."
+  - key: module
+    label: Go module path
+    type: string
+    default: "example.com/{{slug}}"
+    help: Used in go.mod and internal imports (usually your repository URL).
+files:
+  - path: go.mod
+    summary: Module definition — standard library only
+    content: |
+      module {{module}}
+
+      go 1.24
+  - path: cmd/server/main.go
+    summary: Process entry — configures timeouts, listens and shuts down gracefully on signals
+    content: |
+      package main
+
+      import (
+      	"context"
+      	"errors"
+      	"log/slog"
+      	"net/http"
+      	"os"
+      	"os/signal"
+      	"syscall"
+      	"time"
+
+      	"{{module}}/internal/server"
+      )
+
+      func main() {
+      	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
+      	port := os.Getenv("PORT")
+      	if port == "" {
+      		port = "8080"
+      	}
+
+      	srv := &http.Server{
+      		Addr:              ":" + port,
+      		Handler:           server.New(),
+      		ReadHeaderTimeout: 5 * time.Second,
+      	}
+
+      	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+      	defer stop()
+
+      	go func() {
+      		<-ctx.Done()
+      		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+      		defer cancel()
+      		if err := srv.Shutdown(shutdownCtx); err != nil {
+      			logger.Error("graceful shutdown failed", "error", err)
+      		}
+      	}()
+
+      	logger.Info("http server listening", "addr", srv.Addr)
+      	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+      		logger.Error("server failed", "error", err)
+      		os.Exit(1)
+      	}
+      	logger.Info("server stopped")
+      }
+  - path: internal/server/server.go
+    summary: Server type, route table and the shared JSON response helper
+    content: |
+      // Package server contains the HTTP handlers for {{slug}}.
+      package server
+
+      import (
+      	"encoding/json"
+      	"net/http"
+      	"time"
+      )
+
+      // Server holds shared handler dependencies.
+      type Server struct {
+      	startedAt time.Time
+      }
+
+      // New builds the HTTP handler with every route registered.
+      func New() http.Handler {
+      	s := &Server{startedAt: time.Now()}
+      	mux := http.NewServeMux()
+      	mux.HandleFunc("GET /healthz", s.handleHealth)
+      	mux.HandleFunc("GET /api/v1/greet", s.handleGreet)
+      	return mux
+      }
+
+      // writeJSON is the single place that writes JSON responses.
+      func writeJSON(w http.ResponseWriter, status int, payload any) {
+      	data, err := json.Marshal(payload)
+      	if err != nil {
+      		http.Error(w, `{"error":{"code":"encoding_failed","message":"Could not encode response."}}`, http.StatusInternalServerError)
+      		return
+      	}
+      	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+      	w.WriteHeader(status)
+      	_, _ = w.Write(append(data, '\n'))
+      }
+  - path: internal/server/routes.go
+    summary: Request handlers and the shared error envelope
+    content: |
+      package server
+
+      import (
+      	"net/http"
+      	"strings"
+      	"time"
+      )
+
+      type apiError struct {
+      	Code    string `json:"code"`
+      	Message string `json:"message"`
+      }
+
+      type errorBody struct {
+      	Error apiError `json:"error"`
+      }
+
+      func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+      	writeJSON(w, http.StatusOK, map[string]any{
+      		"status":        "ok",
+      		"service":       "{{slug}}",
+      		"version":       "0.1.0",
+      		"uptimeSeconds": int(time.Since(s.startedAt).Seconds()),
+      	})
+      }
+
+      func (s *Server) handleGreet(w http.ResponseWriter, r *http.Request) {
+      	name := strings.TrimSpace(r.URL.Query().Get("name"))
+      	if name == "" {
+      		name = "world"
+      	}
+      	if len(name) > 80 {
+      		writeJSON(w, http.StatusUnprocessableEntity, errorBody{Error: apiError{
+      			Code:    "validation_error",
+      			Message: "`name` must be 80 characters or fewer.",
+      		}})
+      		return
+      	}
+      	writeJSON(w, http.StatusOK, map[string]string{
+      		"message": "Hello, " + name + "! From {{title}}.",
+      	})
+      }
+  - path: internal/server/server_test.go
+    summary: Handler tests through httptest — no network sockets needed
+    content: |
+      package server
+
+      import (
+      	"encoding/json"
+      	"net/http"
+      	"net/http/httptest"
+      	"strings"
+      	"testing"
+      )
+
+      func TestHealthz(t *testing.T) {
+      	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+      	rec := httptest.NewRecorder()
+      	New().ServeHTTP(rec, req)
+
+      	if rec.Code != http.StatusOK {
+      		t.Fatalf("status = %d, want 200", rec.Code)
+      	}
+      	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+      		t.Fatalf("content-type = %q, want application/json", ct)
+      	}
+      	var body map[string]any
+      	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+      		t.Fatalf("decode response: %v", err)
+      	}
+      	if body["status"] != "ok" || body["service"] != "{{slug}}" {
+      		t.Fatalf("unexpected body: %v", body)
+      	}
+      }
+
+      func TestGreet(t *testing.T) {
+      	req := httptest.NewRequest(http.MethodGet, "/api/v1/greet?name=Ada", nil)
+      	rec := httptest.NewRecorder()
+      	New().ServeHTTP(rec, req)
+
+      	var body map[string]string
+      	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+      		t.Fatalf("decode response: %v", err)
+      	}
+      	if got, want := body["message"], "Hello, Ada! From {{title}}."; got != want {
+      		t.Fatalf("message = %q, want %q", got, want)
+      	}
+      }
+
+      func TestGreetRejectsLongName(t *testing.T) {
+      	req := httptest.NewRequest(http.MethodGet, "/api/v1/greet?name="+strings.Repeat("a", 100), nil)
+      	rec := httptest.NewRecorder()
+      	New().ServeHTTP(rec, req)
+      	if rec.Code != http.StatusUnprocessableEntity {
+      		t.Fatalf("status = %d, want 422", rec.Code)
+      	}
+      }
+
+      func TestMethodNotAllowed(t *testing.T) {
+      	req := httptest.NewRequest(http.MethodPost, "/healthz", nil)
+      	rec := httptest.NewRecorder()
+      	New().ServeHTTP(rec, req)
+      	if rec.Code != http.StatusMethodNotAllowed {
+      		t.Fatalf("status = %d, want 405", rec.Code)
+      	}
+      }
+  - path: README.md
+    summary: Run instructions, endpoints and layout
+    content: |
+      # {{title}}
+
+      {{description}}
+
+      ## Run
+
+      ```sh
+      go run ./cmd/server
+      # PORT=9000 go run ./cmd/server
+      ```
+
+      ```sh
+      curl http://localhost:8080/healthz
+      curl 'http://localhost:8080/api/v1/greet?name=Ada'
+      ```
+
+      The server shuts down gracefully on Ctrl+C / SIGTERM.
+
+      ## Test and build
+
+      ```sh
+      go test ./...
+      go vet ./...
+      go build -o bin/ ./cmd/server
+      ```
+
+      ## Layout
+
+      ```text
+      cmd/server/          process entry: flags/env, timeouts, signals
+      internal/server/     routes, handlers and JSON helpers
+        server.go          Server type, New(), writeJSON
+        routes.go          handlers
+        server_test.go     httptest coverage
+      ```
+
+      Errors use a consistent envelope: `{"error":{"code":"...","message":"..."}}`.
+
+      ## License
+
+      MIT
+  - path: .gitignore
+    content: |
+      bin/
+      *.exe
+      *.test
+      *.out
+      .DS_Store
+  - path: LICENSE
+    content: |
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `cmd/server/main.go` owns process concerns only: environment (`PORT`), timeouts, signal handling and graceful shutdown.
+  - HTTP code lives in `internal/server`. `New()` returns the composed `http.Handler`; add routes in the `ServeMux` there using Go 1.22 method patterns (`"GET /path"`).
+  - Handlers are methods on `*Server` so shared dependencies (start time, stores, clients) travel with them instead of living in package globals.
+  - Respond through `writeJSON`; error bodies always use `{"error":{"code","message"}}`.
+  - Put shared behaviour (logging, auth, recovery) in middleware wrapped around the handler returned by `New()`.
+  - Tests use `net/http/httptest` against `New()` directly; do not open real ports in tests.
+after:
+  - go mod tidy
+  - go test ./...
+  - go vet ./...
+  - go run ./cmd/server

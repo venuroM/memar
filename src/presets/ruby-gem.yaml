@@ -1,0 +1,241 @@
+version: 1
+id: ruby-gem
+name: Ruby Gem
+language: Ruby
+runtime: RubyGems
+category: Library
+description: A publishable Ruby gem skeleton with a gemspec driven by a version constant, a namespaced module, RSpec tests, Rake, Bundler and frozen-string-literal hygiene.
+tags: [ruby, gem, library, rspec, bundler]
+vars:
+  - key: description
+    label: Description
+    type: string
+    default: "{{title}} — a small, well-tested Ruby gem."
+files:
+  - path: "{{slug}}.gemspec"
+    summary: Gem specification — metadata, files and Ruby version requirement
+    content: |+
+      # frozen_string_literal: true
+
+      require_relative "lib/{{snake}}/version"
+
+      Gem::Specification.new do |spec|
+        spec.name = "{{slug}}"
+        spec.version = {{pascal}}::VERSION
+        spec.authors = [{{author | ruby}}]
+
+        spec.summary = {{description | ruby}}
+        spec.description = {{description | ruby}}
+        spec.homepage = "https://example.com/{{slug}}"
+        spec.license = "MIT"
+        spec.required_ruby_version = ">= 3.2"
+
+        spec.metadata["homepage_uri"] = spec.homepage
+        spec.metadata["source_code_uri"] = spec.homepage
+        spec.metadata["rubygems_mfa_required"] = "true"
+
+        spec.files = Dir["lib/**/*.rb", "README.md", "LICENSE.txt"]
+        spec.require_paths = ["lib"]
+      end
+  - path: lib/{{snake}}.rb
+    summary: Gem entry point — loads the version and public modules
+    content: |+
+      # frozen_string_literal: true
+
+      require_relative "{{snake}}/version"
+      require_relative "{{snake}}/greeter"
+
+      # Public namespace for the {{slug}} gem.
+      module {{pascal}}
+      end
+  - path: lib/{{snake}}/version.rb
+    summary: Single source of truth for the gem version
+    content: |+
+      # frozen_string_literal: true
+
+      module {{pascal}}
+        VERSION = "0.1.0"
+      end
+  - path: lib/{{snake}}/greeter.rb
+    summary: Example domain module — pure functions, easy to test
+    content: |+
+      # frozen_string_literal: true
+
+      module {{pascal}}
+        # Builds greeting messages for {{title}}.
+        module Greeter
+          module_function
+
+          # Return a friendly greeting. Blank names fall back to "world".
+          def greet(name)
+            who = name.to_s.strip
+            who = "world" if who.empty?
+            "Hello, #{who}! From {{title}}."
+          end
+        end
+      end
+  - path: spec/spec_helper.rb
+    summary: RSpec configuration with verified doubles and random ordering
+    content: |+
+      # frozen_string_literal: true
+
+      require "{{snake}}"
+
+      RSpec.configure do |config|
+        config.expect_with :rspec do |expectations|
+          expectations.include_chain_clauses_in_custom_matcher_descriptions = true
+        end
+
+        config.mock_with :rspec do |mocks|
+          mocks.verify_partial_doubles = true
+        end
+
+        config.shared_context_metadata_behavior = :apply_to_host_groups
+        config.disable_monkey_patching!
+        config.order = :random
+        Kernel.srand config.seed
+      end
+  - path: spec/{{snake}}_spec.rb
+    summary: Behaviour specs for the public module
+    content: |+
+      # frozen_string_literal: true
+
+      RSpec.describe {{pascal}}::Greeter do
+        describe ".greet" do
+          it "greets the given name" do
+            expect(described_class.greet("Ada")).to eq("Hello, Ada! From {{title}}.")
+          end
+
+          it "falls back to world for blank names" do
+            expect(described_class.greet("   ")).to eq("Hello, world! From {{title}}.")
+            expect(described_class.greet(nil)).to eq("Hello, world! From {{title}}.")
+          end
+        end
+      end
+  - path: Gemfile
+    summary: Bundler manifest — gemspec plus development and test gems
+    content: |+
+      # frozen_string_literal: true
+
+      source "https://rubygems.org"
+
+      gemspec
+
+      group :development, :test do
+        gem "rake", "~> 13.0"
+        gem "rspec", "~> 3.13"
+      end
+  - path: Rakefile
+    summary: Default Rake task running the RSpec suite
+    content: |+
+      # frozen_string_literal: true
+
+      require "rspec/core/rake_task"
+
+      RSpec::Core::RakeTask.new(:spec)
+
+      task default: :spec
+  - path: .rspec
+    summary: RSpec defaults — load spec_helper and document output
+    content: |+
+      --require spec_helper
+      --format documentation
+  - path: .gitignore
+    content: |+
+      /.bundle/
+      /pkg/
+      /tmp/
+      /spec/reports/
+      /spec/examples.txt
+      *.gem
+      .rspec_status
+      Gemfile.lock
+      .DS_Store
+  - path: README.md
+    summary: Installation, usage and development workflow
+    content: |+
+      # {{title}}
+
+      {{description}}
+
+      ## Installation
+
+      ```ruby
+      # Gemfile
+      gem "{{slug}}", path: "."
+      ```
+
+      Or build and install locally:
+
+      ```sh
+      gem build {{slug}}.gemspec
+      gem install ./{{slug}}-0.1.0.gem
+      ```
+
+      ## Usage
+
+      ```ruby
+      require "{{snake}}"
+
+      {{pascal}}::Greeter.greet("Ada")
+      # => "Hello, Ada! From {{title}}."
+      ```
+
+      ## Development
+
+      ```sh
+      bundle install
+      bundle exec rspec
+      bundle exec rake          # same as rspec
+      ```
+
+      ## Layout
+
+      ```text
+      {{slug}}.gemspec             gem metadata (version read from lib/{{snake}}/version.rb)
+      lib/{{snake}}.rb               entry point requiring public files
+      lib/{{snake}}/version.rb       VERSION constant
+      lib/{{snake}}/greeter.rb       domain logic inside module {{pascal}}
+      spec/                         RSpec suite (spec_helper + specs)
+      Gemfile, Rakefile, .rspec     development tooling
+      ```
+
+      Bump `{{pascal}}::VERSION` in `lib/{{snake}}/version.rb` before releasing; the gemspec reads it directly.
+
+      ## License
+
+      MIT
+  - path: LICENSE.txt
+    content: |+
+      MIT License
+
+      Copyright (c) {{year}} {{author}}
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+guide: |
+  - `lib/{{snake}}.rb` is the gem entry point and loaded via `require "{{snake}}"`. Require every public file there with `require_relative`; external consumers never require internal files directly.
+  - All code lives under `module {{pascal}}` in files matching `lib/{{snake}}/**/*.rb`. One module or class per file; keep helpers private.
+  - `lib/{{snake}}/version.rb` holds `VERSION`, and the gemspec reads it. Never hard-code the version elsewhere.
+  - Keep files `# frozen_string_literal: true` at the top. Prefer pure methods and keyword arguments; raise `ArgumentError` for invalid input.
+  - Specs live in `spec/` and run with `bundle exec rspec` (configured by `.rspec` to load `spec_helper.rb`). Add a spec for every public method and run `bundle exec rake` before committing.
+  - Keep the gemspec's `spec.files` accurate: it only packages `lib/**/*.rb`, `README.md` and `LICENSE.txt`. Add new shipped folders there explicitly.
+after:
+  - bundle install
+  - bundle exec rspec
+  - gem build {{slug}}.gemspec
